@@ -1,0 +1,43 @@
+  <main class="lab">
+    <section class="phone" aria-label="NOVA Home">
+      <svg class="board" viewBox="0 0 390 844" aria-hidden="true">
+        <path d="M0 94H58l23-22h14M0 100h64l22-22h13 M390 79h-34l-17 17h-66 M390 86h-33l-17 17h-32 M0 294h35l15-15h32 M390 559h-51l-22 22h-28 M0 804h31l17-17h59 M0 810h34l18-17h35 M390 800h-25l-26 26h-64 M390 807h-22l-25 25h-36"/>
+        <circle cx="95" cy="72" r="2"/><circle cx="273" cy="96" r="2"/>
+      </svg>
+      <svg class="board home-board" viewBox="0 0 390 844" aria-hidden="true">
+        <path d="M0 123H32l32-32h50l15-15h49 M0 133h36l32-32h50l15-15h33
+          M390 119h-43l-20-20h-75l-19-19h-25 M390 132h-47l-22-22h-40
+          M0 199h8l23 23h119l21 21h43l19-19h97l25-25h35
+          M0 249h17l18 18h105l18-18h31 M390 265h-31l-17-17h-70l-21 21h-33
+          M195 267v181l-17 17h-53l-25 25H0 M390 451h-69l-27 27h-73l-26 26v192
+          M0 643h43l27 27h76l28 28h76l37-37h103 M390 681h-91l-38 38h-78l-31-31h-36
+          M0 736h82l22 22h48l32-32h55l24 24h53l18-18h56
+          M0 764h58l26 26h46l22-22h19 M390 771h-48l-24 24h-62l-29-29h-35"/>
+        <circle cx="178" cy="76" r="2"/><circle cx="208" cy="80" r="2"/>
+        <circle cx="195" cy="267" r="2"/><circle cx="195" cy="696" r="2"/>
+        <circle cx="116" cy="688" r="2"/><circle cx="171" cy="768" r="2"/><circle cx="192" cy="766" r="2"/>
+      </svg>
+      <div class="home" id="home">
+        <div class="brand"><img id="logo" alt=""><div><strong>NOVA</strong><small>HOMELAB</small></div></div>
+        <button class="tile talk" id="talk" type="button"><span><strong>Talk to NOVA</strong><small>Open voice preview</small></span><i data-icon="arrow"></i></button>
+        <h2>Apps</h2>
+        <div class="tiles" id="apps"></div>
+        <h2>System &amp; network</h2>
+        <div class="tiles" id="systems"></div>
+        <div id="nova-notifications"></div>
+      </div>
+      <div class="voice" id="voice" inert aria-hidden="true">
+        <header><h2>Voice</h2><button class="tile close" type="button" aria-label="Close voice"><i data-icon="close"></i></button></header>
+        <button id="core-toggle" type="button" aria-label="Pause voice preview" aria-pressed="false"></button>
+        <p class="voice-state" id="voice-state" role="status">VOICE PREVIEW</p>
+        <div class="captions">
+          <div class="tile caption"><small>YOU</small>How’s the homelab doing?</div>
+          <div class="tile caption warm"><small>NOVA</small>Your services are up. Everything is running normally.</div>
+        </div>
+      </div>
+      <canvas id="core" aria-hidden="true"></canvas>
+      <svg id="effects" viewBox="0 0 390 844" aria-hidden="true">
+        <g class="core-echo" hidden><circle/><circle/></g>
+      </svg>
+    </section>
+  </main>

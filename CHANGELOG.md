@@ -2,6 +2,10 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA Home frontend
+
+- The dashboard root uses the animated NOVA Home launcher with live service status, the Gym shortcut, and a voice animation preview. The TV and kiosk routes retain their dedicated displays.
+
 ## Gym journal development stack
 - Added a Gym shortcut to Nova Home’s Apps list with a live status indicator.
 - Reworked the five Gym tabs with a black and cobalt interface, icon navigation and a workout-first Home layout.
