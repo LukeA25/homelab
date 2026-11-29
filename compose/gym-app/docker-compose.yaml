@@ -1,0 +1,29 @@
+services:
+  gym-app:
+    build: ../../apps/gym-app
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request as u; assert json.load(u.urlopen('http://127.0.0.1:8015/api/health', timeout=3))['ok']"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    ports:
+      - "127.0.0.1:8015:8015"
+    volumes:
+      - /srv/appdata/gym-app:/data
+    environment:
+      DISPLAY_TZ: ${DISPLAY_TZ:-America/Chicago}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GYM_MODEL: ${GYM_MODEL:-gpt-4.1-mini}
+      GYM_NOVA_TOKEN: ${GYM_NOVA_TOKEN:-}
+      NOTIFY_TOKEN: ${NOTIFY_TOKEN:-}
+      GYM_NOTIFY_FIRST_SUNDAY: ${GYM_NOTIFY_FIRST_SUNDAY:-}
+      GYM_NOTIFY_URL: ${GYM_NOTIFY_URL:-}
+    networks:
+      - default
+      - edge
+
+networks:
+  edge:
+    external: true

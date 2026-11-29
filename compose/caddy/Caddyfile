@@ -314,3 +314,15 @@ https://learning.home.arpa {
 		reverse_proxy learning-app:8000
 	}
 }
+
+http://gym.home.arpa {
+	import to_https
+}
+
+https://gym.home.arpa {
+	import local_https
+	import gate gym
+	handle {
+		reverse_proxy gym-app:8015
+	}
+}

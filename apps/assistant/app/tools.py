@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Awaitable, Callable
 
-from . import approvals, calendar_events, calendar_service, context_files, finance, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
+from . import approvals, calendar_events, calendar_service, context_files, finance, gym, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
 from .devices import Device
 
 
@@ -168,6 +168,8 @@ HANDLERS: dict[str, Handler] = {
     "get_weather": _noargs(ha.get_weather),
     "list_homework": _noargs(homework.list_assignments),
     "add_homework": _add_homework,
+    "get_gym_goals": _noargs(gym.goals),
+    "get_gym_weekly_review": _noargs(gym.weekly_review),
     "get_finance_summary": _noargs(finance.get_summary),
     "update_persona": _rewrite("persona"),
     "update_profile": _rewrite("profile"),

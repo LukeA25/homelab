@@ -1,0 +1,292 @@
+{
+  "version": 2,
+  "weeklyTarget": 4,
+  "heavyRestSeconds": 180,
+  "accessoryRestSeconds": 90,
+  "templates": {
+    "Push": [
+      [
+        "Barbell Bench Press",
+        "3 × 5–7"
+      ],
+      [
+        "Incline DB Press",
+        "3 × 8–10"
+      ],
+      [
+        "Cable Tricep Pushdowns",
+        "3 × 10–12"
+      ],
+      [
+        "Seated Overhead DB Press",
+        "3 × 10–12"
+      ],
+      [
+        "Overhead Tricep Extensions",
+        "3 × 10–12"
+      ],
+      [
+        "DB Lateral Raises",
+        "3 × 12–15"
+      ]
+    ],
+    "Pull": [
+      [
+        "Weighted Pull Ups",
+        "4 × 6–10"
+      ],
+      [
+        "Incline Row",
+        "3 × 8–10"
+      ],
+      [
+        "Incline DB Curls",
+        "3 × 10–12"
+      ],
+      [
+        "Rear Delt Flys",
+        "3 × 12–15"
+      ],
+      [
+        "Cable/Machine Rows",
+        "3 × 10–12"
+      ],
+      [
+        "Cable Curls",
+        "3 × 12–15"
+      ]
+    ],
+    "Legs and Abs": [
+      [
+        "Back Squat",
+        "3 × 5–8"
+      ],
+      [
+        "RDLs",
+        "3 × 8–10"
+      ],
+      [
+        "Calf Raise",
+        "3 × 12–15"
+      ],
+      [
+        "Leg Curls",
+        "3 × 12–15"
+      ],
+      [
+        "Obliques",
+        "3 × failure"
+      ],
+      [
+        "Abs",
+        "Unspecified"
+      ]
+    ],
+    "Accessory": [
+      [
+        "Curls/Skull crushers superset",
+        "3 × 10–12"
+      ],
+      [
+        "Cable Lat Raise (interpreted as lateral raise)",
+        "3 × 15"
+      ],
+      [
+        "Incline Hammer Curls",
+        "3 × 12"
+      ],
+      [
+        "Face Pulls",
+        "3 × 15–20"
+      ]
+    ],
+    "Full body A": [
+      [
+        "Barbell Bench Press",
+        "2 × 5–7"
+      ],
+      [
+        "Back Squat",
+        "2 × 5–8"
+      ],
+      [
+        "Weighted Pull Ups",
+        "2 × 6–10"
+      ],
+      [
+        "DB Lateral Raises",
+        "2 × 12–15"
+      ]
+    ],
+    "Full body B": [
+      [
+        "Back Squat",
+        "2 × 5–8"
+      ],
+      [
+        "Barbell Bench Press",
+        "2 × 5–7"
+      ],
+      [
+        "Rear Delt Flys",
+        "2 × 12–15"
+      ],
+      [
+        "Leg Curls",
+        "2 × 10–12"
+      ]
+    ]
+  },
+  "directRecoveryHours": 48,
+  "directTargets": {
+    "Barbell Bench Press": [
+      "Chest"
+    ],
+    "Incline DB Press": [
+      "Chest"
+    ],
+    "Cable Tricep Pushdowns": [
+      "Triceps"
+    ],
+    "Seated Overhead DB Press": [
+      "Anterior delts"
+    ],
+    "Overhead Tricep Extensions": [
+      "Triceps"
+    ],
+    "DB Lateral Raises": [
+      "Lateral delts"
+    ],
+    "Weighted Pull Ups": [
+      "Lats"
+    ],
+    "Incline DB Curls": [
+      "Biceps"
+    ],
+    "Rear Delt Flys": [
+      "Rear delts"
+    ],
+    "Cable Curls": [
+      "Biceps"
+    ],
+    "Back Squat": [
+      "Quads",
+      "Glutes"
+    ],
+    "RDLs": [
+      "Hamstrings",
+      "Glutes"
+    ],
+    "Calf Raise": [
+      "Calves"
+    ],
+    "Leg Curls": [
+      "Hamstrings"
+    ],
+    "Incline Hammer Curls": [
+      "Elbow flexors"
+    ],
+    "Face Pulls": [
+      "Rear delts"
+    ],
+    "Curls": [
+      "Biceps"
+    ],
+    "Skull crushers": [
+      "Triceps"
+    ]
+  },
+  "indirectTargets": {
+    "Barbell Bench Press": [
+      "Anterior delts",
+      "Triceps"
+    ],
+    "Incline DB Press": [
+      "Anterior delts",
+      "Triceps"
+    ],
+    "Seated Overhead DB Press": [
+      "Lateral delts",
+      "Triceps"
+    ],
+    "Rear Delt Flys": [
+      "Upper back"
+    ],
+    "Weighted Pull Ups": [
+      "Biceps"
+    ],
+    "Back Squat": [
+      "Adductors"
+    ],
+    "RDLs": [
+      "Spinal erectors"
+    ],
+    "DB Lateral Raises": [
+      "Upper traps"
+    ]
+  },
+  "priorityLifts": [
+    "Barbell Bench Press",
+    "Back Squat",
+    "RDLs"
+  ],
+  "heavySetupSeconds": 300,
+  "setupSeconds": 90,
+  "setSeconds": 50,
+  "initialSets": 2,
+  "initialExercises": 4,
+  "references": {
+    "1": {
+      "title": "Currier BS et al. (2026). American College of Sports Medicine position stand: Resistance training prescription for muscle function, hypertrophy, and physical performance in healthy adults: an overview of reviews. *Medicine & Science in Sports & Exercise*, 58(4), 851–872",
+      "url": "https://doi.org/10.1249/MSS.0000000000003897"
+    },
+    "2": {
+      "title": "Currier BS et al. (2023). Resistance training prescription for muscle strength and hypertrophy in healthy adults: a systematic review and Bayesian network meta-analysis. *British Journal of Sports Medicine*, 57, 1211–1220",
+      "url": "https://doi.org/10.1136/bjsports-2023-106807"
+    },
+    "3": {
+      "title": "Nunes JP et al. (2021). What influence does resistance exercise order have on muscular strength gains and muscle hypertrophy? A systematic review and meta-analysis. *European Journal of Sport Science*",
+      "url": "https://doi.org/10.1080/17461391.2020.1733672"
+    },
+    "4": {
+      "title": "Ramos-Campo DJ et al. (2024). Efficacy of split versus full-body resistance training on strength and muscle growth: a systematic review with meta-analysis. *Journal of Strength and Conditioning Research*, 38, 1330–1340",
+      "url": "https://doi.org/10.1519/JSC.0000000000004774"
+    },
+    "5": {
+      "title": "Pelland JC et al. (2026; online 2025). The resistance training dose response: meta-regressions exploring the effects of weekly volume and frequency on muscle hypertrophy and strength gains. *Sports Medicine*, 56, 481–505",
+      "url": "https://doi.org/10.1007/s40279-025-02344-w"
+    },
+    "6": {
+      "title": "Grgic J et al. (2018). Effects of rest interval duration in resistance training on measures of muscular strength: a systematic review. *Sports Medicine*, 48, 137–151",
+      "url": "https://doi.org/10.1007/s40279-017-0788-x"
+    },
+    "7": {
+      "title": "Singer et al. (2024). Give it a rest: a systematic review with Bayesian meta-analysis on the effect of inter-set rest interval duration on muscle hypertrophy. *Frontiers in Sports and Active Living*, 6, 1429789",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/39205815/"
+    },
+    "8": {
+      "title": "Superset versus traditional resistance training prescriptions: a systematic review and meta-analysis exploring acute and chronic effects on mechanical, metabolic, and perceptual variables (2025). *Sports Medicine*",
+      "url": "https://doi.org/10.1007/s40279-025-02176-8"
+    },
+    "9": {
+      "title": "Robinson ZP et al. (2024). Exploring the dose-response relationship between estimated resistance training proximity to failure, strength gain, and muscle hypertrophy: a series of meta-regressions. *Sports Medicine*, 54, 2209–2231",
+      "url": "https://doi.org/10.1007/s40279-024-02069-2"
+    },
+    "10": {
+      "title": "ACSM (2009). Progression models in resistance training for healthy adults. *Medicine & Science in Sports & Exercise*, 41, 687–708. Historical guidance, superseded in general scope by [1]; used only as context for load progression",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/19204579/"
+    },
+    "11": {
+      "title": "Reynolds JM, Gordon TJ, Robergs RA (2006). Prediction of one repetition maximum strength from multiple repetition maximum testing and anthropometry. *Journal of Strength and Conditioning Research*, 20, 584–592",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/16937972/"
+    },
+    "12": {
+      "title": "LeSuer DA et al. (1997). The accuracy of prediction equations for estimating 1-RM performance in the bench press, squat, and deadlift. *Journal of Strength and Conditioning Research*",
+      "url": "https://www.scienceopen.com/document?vid=10d8f5e1-fe32-4a85-bbdc-e05d05071131"
+    },
+    "13": {
+      "title": "Integrating deloading into strength and physique sports training programmes: an international Delphi consensus approach (2023). *Sports Medicine - Open*, 9, 87. Expert consensus, not a randomized trial",
+      "url": "https://doi.org/10.1186/s40798-023-00633-0"
+    }
+  }
+}

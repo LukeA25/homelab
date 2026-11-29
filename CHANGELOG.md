@@ -2,6 +2,23 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## Gym journal development stack
+- Reworked the five Gym tabs with a black and cobalt interface, icon navigation and a workout-first Home layout.
+- Home shows daily attendance and previews the selected workout with an estimated duration from setup, set and rest times.
+
+- Gym Compose monitors journal database readiness. The Gym image includes a verified online SQLite snapshot command and the runbook covers restoration and rollback.
+
+- Weekly Gym delivery starts with the configured first Sunday. Older archived reviews remain accessible in Progress, where attendance, working sets and estimated strength are shown alongside the summary.
+
+- Gym records side and missed reps separately from completed reps. A zero-rep attempt stays in history and contributes no working sets, recovery restriction, attendance, or strength estimate.
+
+- Train shows the current working-set number, the corresponding previous set, adjustable reps and available load increments. Optional notes persist with each set. Weekly availability supports editing and removing individual visits.
+
+- Added a loopback-only workout journal with a SQLite event log, offline phone shell, original routine seeds and timestamp-based session timers. Deployment and Nova routing require separate approval.
+
+- Added time-budgeted planning, editable routines and exercise mappings, corrected-set analytics, coaching and weekly report storage. The optional provider and push transports read service configuration. Nova now declares scoped reads for training goals and the archived review.
+- Activated gym.home.arpa in Pi-hole and Caddy with the app.gym sign-in gate and documented durable deployment, backup, report delivery reconciliation and rollback.
+
 ## NOVA TV data access
 
 - NOVA TV mirrors Finance, Homework, Guitar and Theology under the shared hostname. Mirror navigation stays within each app’s path and its existing device scope.

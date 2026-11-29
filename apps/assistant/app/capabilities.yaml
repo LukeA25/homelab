@@ -106,6 +106,24 @@ capabilities:
       required: [title, course_code, due]
       additionalProperties: false
 
+  - name: get_gym_goals
+    app: gym
+    scope: gym.read
+    policy: automatic
+    effect: read
+    summary: Read weekly gym attendance and target.
+    description: Retrieve weekly attendance, goal and local calendar boundaries from the gym journal.
+    parameters: {type: object, properties: {}, additionalProperties: false}
+
+  - name: get_gym_weekly_review
+    app: gym
+    scope: gym.read
+    policy: automatic
+    effect: read
+    summary: Read the latest stored weekly gym review.
+    description: Retrieve the journal's weekly training review including its date range and recorded working sets.
+    parameters: {type: object, properties: {}, additionalProperties: false}
+
   - name: get_finance_summary
     app: finance
     scope: finance.read
