@@ -35,6 +35,11 @@
       icon: graduation
       health: http://learning-app:8000/api/health
       description: Learning paths and concept notes
+    - name: Gym
+      href: https://gym.home.arpa
+      icon: activity
+      health: http://gym-app:8015/api/health
+      description: Plan and log workouts
 
 - group: Homelab
   services:

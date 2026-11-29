@@ -3,6 +3,7 @@
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
 ## Gym journal development stack
+- Added a Gym shortcut to Nova Home’s Apps list with a live status indicator.
 - Reworked the five Gym tabs with a black and cobalt interface, icon navigation and a workout-first Home layout.
 - Home shows daily attendance and previews the selected workout with an estimated duration from setup, set and rest times.
 
