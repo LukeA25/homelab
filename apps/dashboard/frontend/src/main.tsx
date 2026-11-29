@@ -1,3 +1,5 @@
+import "./nova-home/transition.css";
+
 const path = window.location.pathname;
 
 if (path === "/") {

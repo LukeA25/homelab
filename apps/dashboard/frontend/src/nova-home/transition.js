@@ -1,6 +1,5 @@
 import { serviceHref } from "../lib/serviceHref";
 import markup from "./home.html?raw";
-import "./transition.css";
 import { advanceRadialSignals, drawCircuit } from "./circuits.js";
 
 document.body.classList.add("nova-home-page");

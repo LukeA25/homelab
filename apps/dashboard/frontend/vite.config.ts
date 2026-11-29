@@ -21,5 +21,13 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // Caddy already routes dashboard assets with the index- prefix.
+        chunkFileNames: "assets/index-[name]-[hash].js",
+        assetFileNames: (asset) =>
+          asset.name?.endsWith(".css") ? "assets/index-[name]-[hash][extname]" : "assets/[name]-[hash][extname]",
+      },
+    },
   },
 });
