@@ -7,6 +7,7 @@ import threading
 import time
 from typing import Awaitable, Callable
 
+import httpx
 from fastapi import Header, HTTPException, Request, WebSocket
 
 from . import audit, devices, reqctx
@@ -33,14 +34,41 @@ def authenticate(token: str | None) -> Device | None:
     return device
 
 
-def require(scope: str | None = None) -> Callable[..., Awaitable[Device]]:
+async def _home_device(request: Request) -> Device | None:
+    # Cookie authorization is restricted to the NOVA origin. Require its Origin
+    # header on writes to prevent other sites (including sibling apps) using it.
+    if request.method != "GET" and request.headers.get("origin") != "https://nova.home.arpa":
+        raise HTTPException(status_code=403, detail="Open voice from NOVA Home")
+    session = request.cookies.get("nova_session")
+    if not session:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
+            response = await client.get("http://nova-auth:8000/verify", params={"app": "home"},
+                                        headers={"X-Forwarded-Host": "nova.home.arpa"},
+                                        cookies={"nova_session": session})
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=503, detail="NOVA sign-in is unavailable") from exc
+    if response.status_code == 403:
+        raise HTTPException(status_code=403, detail="This device cannot open NOVA Home")
+    if response.status_code == 401:
+        return None
+    if response.status_code != 200:
+        raise HTTPException(status_code=503, detail="NOVA sign-in is unavailable")
+    return devices.get_active(response.headers.get("X-Nova-Device", ""))
+
+
+def require(scope: str | None = None, *, home_session: bool = False) -> Callable[..., Awaitable[Device]]:
     async def dependency(
         request: Request,
         x_assistant_token: str | None = Header(default=None, alias="X-Assistant-Token"),
         authorization: str | None = Header(default=None),
     ) -> Device:
         token = _extract(x_assistant_token, authorization)
-        device = authenticate(token)
+        if home_session and request.url.hostname == "nova.home.arpa":
+            device = await _home_device(request)
+        else:
+            device = authenticate(token)
         if device is None:
             audit.operation(
                 "auth_failed", path=request.url.path, method=request.method,

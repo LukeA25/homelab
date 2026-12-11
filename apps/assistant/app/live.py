@@ -95,6 +95,9 @@ class LiveSession:
         self.last_user_text: str | None = None
         self.tool_tasks: set[asyncio.Task] = set()
         self.calls = 0
+        self.thinking = False
+        self.active_tools: dict[str, str] = {}
+        self.last_tool: str | None = None
         self.usage_seen = False
         self.task: asyncio.Task | None = None
 
@@ -248,7 +251,11 @@ class LiveSession:
             task = asyncio.create_task(self._tool(inner["item"]))
             self.tool_tasks.add(task)
             task.add_done_callback(self.tool_tasks.discard)
-        elif kind == "response.done":
+        elif kind == "response.created":
+            self.thinking = True
+        elif kind in ("response.done", "response.completed", "response.failed"):
+            self.thinking = False
+        if kind == "response.done":
             usage = (inner.get("response") or {}).get("usage") or {}
             if usage:
                 cached = (usage.get("input_tokens_details") or {}).get("cached_tokens") or 0
@@ -262,10 +269,14 @@ class LiveSession:
         rid = self._request_id()
         reqctx.request_id.set(rid)
         ctx = CallContext(device=self.device, session_id=self.conv_id, request_id=rid, user_text=self.last_user_text)
+        self.active_tools[rid] = name
         try:
             out = await dispatch.call(name, args, ctx)
         except Exception as exc:
             out = {"ok": False, "error": str(exc)}
+        finally:
+            self.active_tools.pop(rid, None)
+            self.last_tool = name
         sessions.add_turn(self.conv_id, "tool", out.get("status") or ("ok" if out.get("ok") else "failed"), tool=name, ok=bool(out.get("ok")))
         try:
             await self.send({
@@ -297,7 +308,7 @@ def _tools(device: Device) -> list[dict[str, Any]]:
     return [dict(t, strict=False) for t in registry.model_tools(registry.for_device(device))]
 
 
-async def start(device: Device, sdp: str) -> dict[str, Any]:
+async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[str, Any]:
     if not isinstance(sdp, str) or not sdp.startswith("v=0"):
         raise LiveError(422, "Invalid SDP offer")
     budget = sessions.budget()
@@ -314,7 +325,7 @@ async def start(device: Device, sdp: str) -> dict[str, Any]:
         "session": {
             "model": cfg["live_model"],
             "instructions": bootstrap.live_voice_instructions(),
-            "audio": {"output": {"voice": nova_config.load()["voice"]}},
+            "audio": {"output": {"voice": voice or nova_config.load()["voice"]}},
             "delegation": {
                 "type": "responses",
                 "responses": {
@@ -365,10 +376,14 @@ def status(conv_id: str) -> dict[str, Any] | None:
     row = sessions.get(conv_id)
     if row is None:
         return None
+    session = _ACTIVE.get(conv_id)
     return {
         "conversation_id": conv_id,
         "device_id": row["device_id"],
-        "active": conv_id in _ACTIVE,
+        "active": session is not None,
+        "thinking": bool(session and session.thinking),
+        "active_tool": next(reversed(session.active_tools.values()), None) if session else None,
+        "last_tool": session.last_tool if session else None,
         "ended_reason": row["end_reason"],
         "seconds": row["seconds"],
         "cost_usd": row["cost_usd"],

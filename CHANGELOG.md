@@ -4,7 +4,15 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA Home frontend
 
-- The dashboard root uses the animated NOVA Home launcher with live service status, the Gym shortcut, and a voice animation preview. The TV and kiosk routes retain their dedicated displays.
+- Matched the NOVA Home background to the installed app theme and kept the launcher and voice controls within the phone viewport. Homepage voice uses Learning Grove’s default Cedar voice, drives the circuit pulses from live audio, and displays current voice activity and the latest gateway tool.
+
+- NOVA Home starts live voice through the gateway using the signed-in device’s existing voice permissions. The voice screen displays live captions and ends the session when closed.
+
+- NOVA Home fills the viewport with a continuous dark green background and adapts its launcher tiles and voice preview to the available screen space.
+
+- The dashboard root uses the animated NOVA Home launcher with live service status, the Gym shortcut, and the animated voice screen. The TV and kiosk routes retain their dedicated displays.
+
+- Slowed the NOVA TV circuit backplane so amber signal dots travel four times slower along the traces, for smoother motion on low-refresh displays.
 
 ## Gym journal development stack
 - Added a Gym shortcut to Nova Home’s Apps list with a live status indicator.
@@ -12,6 +20,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 - Home shows daily attendance and previews the selected workout with an estimated duration from setup, set and rest times.
 
 - Gym Compose monitors journal database readiness. The Gym image includes a verified online SQLite snapshot command and the runbook covers restoration and rollback.
+
+- Gym startup can run a one-shot `GYM_MAINTENANCE` hook (inspect or merge duplicate finished Push sessions on the same local Wednesday). Merges write a timestamped SQLite backup before altering the journal and log structured `GYM_MAINTENANCE` lines for verification; clear the env var after a successful merge.
 
 - Weekly Gym delivery starts with the configured first Sunday. Older archived reviews remain accessible in Progress, where attendance, working sets and estimated strength are shown alongside the summary.
 

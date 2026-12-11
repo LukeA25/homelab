@@ -1,4 +1,5 @@
 import { serviceHref } from "../lib/serviceHref";
+import { createLiveVoice } from "./liveVoice.js";
 import markup from "./home.html?raw";
 import { advanceRadialSignals, drawCircuit } from "./circuits.js";
 
@@ -101,7 +102,6 @@ const talk = find("#talk");
 const close = find(".close");
 const coreToggle = find("#core-toggle");
 const voiceStatus = find("#voice-state");
-const coreY = 298;
 const openingMs = 2500;
 const closingMs = 1050;
 const canvas = find("#core");
@@ -115,6 +115,11 @@ let startedAt = 0;
 let muted = false;
 let radialTime = 0;
 let motion = 1;
+let mode = "idle";
+let voicedMode = "idle";
+let speechEnergy = 0;
+let lastSpeechAt = 0;
+let activity = {};
 const coastSeconds = .65;
 
 let lastRadialFrame;
@@ -125,7 +130,7 @@ const range = (p, start, end) => clamp((p - start) / (end - start));
 const smooth = p => p * p * (3 - 2 * p);
 const ease = (p, start, end) => smooth(range(p, start, end));
 const lerp = (a, b, p) => a + (b - a) * p;
-const cqw = px => `${px / 3.9}cqw`;
+const effects = find("#effects");
 const echoLayer = find(".core-echo");
 const echoRings = [...echoLayer.children];
 
@@ -164,7 +169,7 @@ function paintCore() {
   context.clearRect(0, 0, 280, 280);
   context.save();
   const opening = screen === "opening" || screen === "home";
-  const energy = opening ? .2 + .52 * Math.sin(progress * Math.PI) : motion * (.27 + .22 * Math.abs(Math.sin(radialTime * 7)));
+  const energy = opening ? .2 + .52 * Math.sin(progress * Math.PI) : motion * (.09 + speechEnergy);
   // Rewind the assembly geometry from the live ring angles at the moment of close.
   const closing = screen === "closing";
   const rewind = ease(progress, 0, .77);
@@ -176,7 +181,7 @@ function paintCore() {
     elapsed: (closing ? 1 - rewind : phase) * openingMs / 1000,
     sweep: closing ? lerp(1.35, -1.15, rewind) : undefined,
   };
-  drawCircuit(context, "radial", radialTime, energy, muted ? "idle" : "speak", signals, assembly);
+  drawCircuit(context, "radial", radialTime, energy, mode, signals, assembly);
   context.restore();
   canvas.style.filter = motion === 1 ? "" : `grayscale(${1 - smooth(motion)})`;
 }
@@ -192,7 +197,7 @@ const homeFlicker = [
 ];
 const voiceTiles = [...voice.querySelectorAll(".close, .caption")];
 
-const voiceLabels = [voice.querySelector("h2"), voiceStatus];
+const voiceLabels = [voice.querySelector("h2"), voiceStatus, find(".voice-activity")];
 
 function flicker(t) {
   return .84 * ease(t, .12, .27) - .61 * ease(t, .36, .50) + .77 * ease(t, .57, .77);
@@ -203,7 +208,7 @@ function closeGlitch(node, t, appearing) {
   node.style.opacity = appearing ? visibility : 1 - visibility;
   const kick = 3 * ease(t, .12, .27) * (1 - ease(t, .30, .40))
     - 2 * ease(t, .36, .47) * (1 - ease(t, .52, .64));
-  node.style.translate = kick ? `${cqw(kick)} 0` : "";
+  node.style.translate = kick ? `${kick}px 0` : "";
 }
 
 function render() {
@@ -241,13 +246,12 @@ function render() {
     echoRings.forEach((ring, i) => {
       const delay = i * .026;
       const t = range(p, .39 + delay, .82 + delay);
-      ring.setAttribute("cx", "195");
-      ring.setAttribute("cy", coreY);
-      ring.setAttribute("r", lerp(11, 620, t));
+      ring.setAttribute("cx", coreCenter.x);
+      ring.setAttribute("cy", coreCenter.y);
+      ring.setAttribute("r", lerp(11, Math.hypot(phone.clientWidth, phone.clientHeight), t));
       ring.style.opacity = (.64 - i * .12) * Math.sin(Math.PI * t) ** 1.3;
     });
   }
-  canvas.style.transform = `translate(${cqw(195 - 163)}, ${cqw(coreY - 163)})`;
   canvas.style.opacity = closing ? 1 - ease(p, .66, .84) : ease(p, .23, .33);
   paintCore();
 }
@@ -286,7 +290,17 @@ function tick(now) {
     const travel = dt * (smooth(motion) + smooth(nextMotion)) / 2;
     motion = nextMotion;
     radialTime += travel;
-    advanceRadialSignals(signals, radialTime, travel, muted ? "idle" : "speak", muted ? 0 : .48);
+    const speech = liveVoice.speech();
+    mode = speech.mode;
+    if (mode !== "idle") {
+      voicedMode = mode;
+      lastSpeechAt = now;
+    } else if (now - lastSpeechAt > 280) {
+      voicedMode = "idle";
+    }
+    speechEnergy += (speech.level - speechEnergy) * (1 - Math.exp(-dt / 0.12));
+    advanceRadialSignals(signals, radialTime, travel, mode, speech.level);
+    paintActivity();
     paintCore();
   }
   if (screen === "opening" || screen === "closing" ||
@@ -300,10 +314,10 @@ function transition(next) {
   lastRadialFrame = undefined;
   signals.dots = [];
   if (next === "opening") {
-    radialTime = 0;
+    radialTime = speechEnergy = 0;
+    mode = voicedMode = "idle";
     signals.next = signals.step = signals.centerTint = 0;
     for (const ring of [signals.amber, signals.mint]) ring.angle = ring.activity = 0;
-    setPaused(false);
   }
   if (reduced.matches) finish();
   else {
@@ -316,21 +330,102 @@ function setPaused(paused) {
   muted = paused;
   if (paused) {
     signals.dots = [];
+    mode = voicedMode = "idle";
+    speechEnergy = 0;
   }
   if (progress < 1 || reduced.matches) motion = paused ? 0 : 1;
   voice.toggleAttribute("data-paused", paused);
-  coreToggle.setAttribute("aria-pressed", String(paused));
-  voiceStatus.textContent = paused ? "PREVIEW PAUSED" : "VOICE PREVIEW";
 }
 
-talk.onclick = () => transition("opening");
-close.onclick = () => transition("closing");
-coreToggle.onclick = () => {
-  setPaused(!muted);
-  lastRadialFrame = undefined;
-  paintCore();
-  if (!reduced.matches) requestFrame();
+const toolLabels = {
+  calendar_search: "Searching your calendar",
+  calendar_day: "Checking your calendar",
+  calendar_list: "Checking your calendars",
+  search_memory: "Searching memory",
+  get_weather: "Checking the weather",
+  list_homework: "Checking homework",
+  get_rooms: "Checking room status",
+  monitor_status: "Checking services",
+  get_gym_goals: "Checking gym goals",
+  get_gym_weekly_review: "Reading the gym review",
+  get_finance_summary: "Checking your finance summary",
 };
+const activityText = find("#voice-activity");
+const lastToolText = find("#voice-last-tool");
+const displayTool = name => name.replaceAll("_", " ");
+
+function paintActivity() {
+  const { active_tool: tool, last_tool: last, thinking } = activity;
+  const line = voiceState !== "live" ? "" : voicedMode === "listen" ? "Listening…"
+    : voicedMode === "speak" ? "NOVA is speaking…"
+    : tool ? toolLabels[tool] ?? `Running ${displayTool(tool)}…`
+    : thinking ? "Thinking…" : "Ready when you are";
+  const previous = voiceState !== "live" ? ""
+    : tool && voicedMode !== "idle" ? toolLabels[tool] ?? `Running ${displayTool(tool)}…`
+    : last && last !== tool ? `Last tool · ${displayTool(last)}` : "";
+  if (activityText.textContent !== line) activityText.textContent = line;
+  if (lastToolText.textContent !== previous) lastToolText.textContent = previous;
+}
+
+const heard = find("#voice-heard");
+const reply = find("#voice-reply");
+let captionRole;
+let voiceState = "idle";
+const liveVoice = createLiveVoice(find("#voice-audio"), {
+  onState(state, message) {
+    voiceState = state;
+    if (state === "idle") activity = {};
+    paintActivity();
+    voiceStatus.textContent = message;
+    coreToggle.setAttribute("aria-label", state === "audio-blocked" ? "Play NOVA audio"
+      : state === "live" ? "End conversation"
+      : state === "connecting" ? "Cancel connection" : "Start a conversation");
+    setPaused(state === "idle");
+    lastRadialFrame = undefined;
+    if (screen === "voice") {
+      paintCore();
+      if (!reduced.matches) requestFrame();
+    }
+  },
+  onActivity(info) {
+    activity = info;
+    if (reduced.matches) voicedMode = liveVoice.speech().mode;
+    paintActivity();
+  },
+  onCaption(role, delta) {
+    if (typeof delta !== "string" || !delta) return;
+    if (role === "user" && captionRole !== role) {
+      heard.textContent = "";
+      reply.textContent = "";
+    }
+    captionRole = role;
+    const target = role === "user" ? heard : reply;
+    target.textContent = (target.textContent + delta).slice(-600);
+    target.scrollTop = target.scrollHeight;
+  },
+});
+
+function startConversation() {
+  heard.textContent = "";
+  reply.textContent = "";
+  captionRole = null;
+  void liveVoice.start();
+}
+
+talk.onclick = () => {
+  transition("opening");
+  startConversation();
+};
+close.onclick = () => {
+  liveVoice.stop();
+  transition("closing");
+};
+coreToggle.onclick = () => {
+  if (voiceState === "idle") startConversation();
+  else if (voiceState === "audio-blocked") void liveVoice.resumeAudio().catch(() => {});
+  else liveVoice.stop();
+};
+window.addEventListener("pagehide", () => liveVoice.stop());
 reduced.addEventListener("change", () => {
   if (reduced.matches && (screen === "opening" || screen === "closing")) finish();
   if (screen === "voice") {
@@ -340,5 +435,20 @@ reduced.addEventListener("change", () => {
     } else requestFrame();
   }
 });
-new ResizeObserver(paintCore).observe(phone);
+let coreCenter;
+function positionCore() {
+  const surface = phone.getBoundingClientRect();
+  const control = coreToggle.getBoundingClientRect();
+  const x = control.left - surface.left;
+  const y = control.top - surface.top;
+  coreCenter = { x: x + control.width / 2, y: y + control.height / 2 };
+  canvas.style.width = `${control.width}px`;
+  canvas.style.transform = `translate(${x}px, ${y}px)`;
+  effects.setAttribute("viewBox", `0 0 ${surface.width} ${surface.height}`);
+  paintCore();
+}
+const layoutObserver = new ResizeObserver(positionCore);
+layoutObserver.observe(phone);
+layoutObserver.observe(coreToggle);
+positionCore();
 render();

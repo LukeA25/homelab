@@ -194,20 +194,23 @@ async def turn_text(
 
 
 @app.post("/api/live/start")
-async def live_start(body: LiveOffer, device: Device = Depends(require("nova.voice"))):
+async def live_start(body: LiveOffer, request: Request, device: Device = Depends(require("nova.voice", home_session=True))):
     try:
+        # Match Learning Grove's default live voice on NOVA Home.
+        if request.url.hostname == "nova.home.arpa":
+            return await live.start(device, body.sdp, voice="cedar")
         return await live.start(device, body.sdp)
     except live.LiveError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @app.post("/api/live/{conversation_id}/end")
-async def live_end(conversation_id: str, device: Device = Depends(require("nova.voice"))):
+async def live_end(conversation_id: str, device: Device = Depends(require("nova.voice", home_session=True))):
     return {"ok": await live.end(conversation_id, device)}
 
 
 @app.get("/api/live/{conversation_id}")
-async def live_status(conversation_id: str, device: Device = Depends(require("nova.voice"))):
+async def live_status(conversation_id: str, device: Device = Depends(require("nova.voice", home_session=True))):
     info = live.status(conversation_id)
     if info is None or info["device_id"] != device.id:
         raise HTTPException(status_code=404, detail="Conversation not found")
