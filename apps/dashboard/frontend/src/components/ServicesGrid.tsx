@@ -2,13 +2,7 @@ import type { ServiceGroup } from "@/lib/types";
 import { iconFor } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
-const NOVA_SECTIONS: Record<string, string> = {
-  Homework: "/homework/",
-  Learning: "/learning/",
-  Theology: "/theology/",
-  Guitar: "/guitar/",
-  Finance: "/finance/",
-};
+import { serviceHref } from "@/lib/serviceHref";
 
 function StatusDot({ status }: { status: "up" | "down" | "unknown" }) {
   return (
@@ -62,7 +56,7 @@ export function ServicesGrid({
                 return (
                   <a
                     key={svc.name}
-                    href={window.location.hostname === "nova.home.arpa" ? (NOVA_SECTIONS[svc.name] ?? svc.href) : svc.href}
+                    href={serviceHref(svc.name, svc.href)}
                     title={svc.description}
                     className={cn(
                       "card group flex items-center gap-2.5 transition-colors hover:border-accent/50 hover:bg-accent-soft/40",

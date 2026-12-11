@@ -30,7 +30,7 @@
   }
 
   /* Fixed layer rather than background-attachment, which iOS ignores. */
-  body::before {
+  body:not(.nova-home-page)::before {
     content: "";
     position: fixed;
     top: 0;
