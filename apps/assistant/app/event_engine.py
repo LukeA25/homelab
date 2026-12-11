@@ -85,7 +85,7 @@ async def homework_count(day: str, zone: ZoneInfo) -> int:
 
 
 async def tick():
-    zone = ZoneInfo(settings()["display_tz"])
+    zone = nova_config.zone()
     job = claim(datetime.now(zone), nova_config.load()["daily_planner_time"])
     if job is None:
         return

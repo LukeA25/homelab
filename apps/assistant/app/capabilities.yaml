@@ -311,7 +311,7 @@ capabilities:
     scope: nova.config
     policy: automatic
     effect: read
-    summary: Show your adjustable settings (planner time, planning window, weekly review, voice).
+    summary: Show Nova’s behavior settings and allowed values.
     description: List the settings you may change when the user asks, with their current values and allowed values.
     parameters: {type: object, properties: {}, additionalProperties: false}
 
@@ -328,10 +328,82 @@ capabilities:
     parameters:
       type: object
       properties:
-        key: {type: string, enum: [daily_planner_time, planning_window_start, weekly_review_day, weekly_review_time, voice]}
-        value: {type: string, minLength: 1, maxLength: 20}
+        key: {type: string, enum: [timezone, event_poll_seconds, planner_retry_minutes, planner_timeout_seconds, focus_freshness_hours, reminder_expiry_minutes, homework_push_app, daily_planner_time, planning_window_start, weekly_review_day, weekly_review_time, voice]}
+        value: {type: string, minLength: 1, maxLength: 80}
         reason: {type: string, maxLength: 300, description: The user's instruction, briefly.}
       required: [key, value, reason]
+      additionalProperties: false
+
+  - name: list_reminders
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: read
+    summary: List standing automation rules and scheduled personal reminders.
+    description: Show standing rules and upcoming reminders, including their IDs for edits or cancellation.
+    parameters: {type: object, properties: {}, additionalProperties: false}
+
+  - name: change_automation
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: write
+    summary: Add, edit, or remove a user-requested natural-language reminder rule.
+    description: >-
+      Only act on explicit user direction. Preserve the user's condition in plain language.
+      Use recurring for standing rules and once for a one-off that still needs context to
+      resolve its time. For an exact one-off time use change_reminder. Edit or remove by ID.
+      Saving a rule does not mean a notification was scheduled.
+    parameters:
+      type: object
+      properties:
+        action: {type: string, enum: [add, edit, remove]}
+        id: {type: string, maxLength: 16}
+        kind: {type: string, enum: [recurring, once]}
+        instruction: {type: string, minLength: 1, maxLength: 1000}
+      required: [action]
+      additionalProperties: false
+
+  - name: change_reminder
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: write
+    summary: Schedule, reschedule, or cancel a concrete personal reminder.
+    description: >-
+      For an explicit one-off request, use add with a future ISO 8601 time with UTC offset,
+      title, and message. Use edit with the reminder ID and complete replacement details,
+      or remove with the reminder ID. Say it was scheduled only after success. Delivery is
+      subject to Focus and reminder expiry.
+    parameters:
+      type: object
+      properties:
+        action: {type: string, enum: [add, edit, remove]}
+        id: {type: string, maxLength: 64}
+        at: {type: string, maxLength: 64}
+        title: {type: string, minLength: 1, maxLength: 100}
+        body: {type: string, minLength: 1, maxLength: 400}
+      required: [action]
+      additionalProperties: false
+
+  - name: record_reminder_plan
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: write
+    summary: Record an explicit dated plan or cancellation to reconcile standing reminders.
+    description: >-
+      When an explicit statement about going, skipping or changing a plan affects a standing
+      reminder, record the resolved local date and latest plan in the user's words. Use it
+      even if there is no calendar event. Never infer a commitment from goals or a suggestion.
+      Include other still-valid plans for that date if previously stated. This triggers a
+      background evaluation; it does not itself confirm that a reminder will be sent.
+    parameters:
+      type: object
+      properties:
+        date: {type: string, description: Local date in YYYY-MM-DD format.}
+        plan: {type: string, minLength: 1, maxLength: 1000}
+      required: [date, plan]
       additionalProperties: false
 
   - name: monitor_status

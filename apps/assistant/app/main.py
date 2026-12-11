@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, audit, context_files, devices, dispatch, ha, last_turn, live, memory, pipeline, registry, reqctx, sessions, worker_client
+from . import approvals, audit, context_files, devices, dispatch, ha, last_turn, live, memory, pipeline, registry, reqctx, sessions, worker_client, nova_config
 from .monitoring import router as monitoring_router
 from .notifications import router as notification_router
 from .planning import router as planning_router
@@ -198,7 +198,7 @@ async def live_start(body: LiveOffer, request: Request, device: Device = Depends
     try:
         # Match Learning Grove's default live voice on NOVA Home.
         if request.url.hostname == "nova.home.arpa":
-            return await live.start(device, body.sdp, voice="cedar")
+            return await live.start(device, body.sdp, voice=nova_config.voice(home=True))
         return await live.start(device, body.sdp)
     except live.LiveError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc

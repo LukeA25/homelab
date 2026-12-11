@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Awaitable, Callable
 
-from . import approvals, calendar_events, calendar_service, context_files, finance, gym, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
+from . import approvals, automations, calendar_events, calendar_service, context_files, finance, gym, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
 from .devices import Device
 
 
@@ -153,6 +153,22 @@ async def _update_setting(args: dict[str, Any], ctx: CallContext) -> Any:
     return nova_config.update(args["key"], args["value"], reason=args["reason"], evidence=ctx.user_text)
 
 
+async def _list_reminders(args, ctx):
+    return automations.listing()
+
+
+async def _change_automation(args, ctx):
+    return automations.change_rule(args, ctx)
+
+
+async def _change_reminder(args, ctx):
+    return automations.change_reminder(args, ctx)
+
+
+async def _record_reminder_plan(args, ctx):
+    return automations.record_plan(args, ctx)
+
+
 def _noargs(fn: Callable[[], Awaitable[Any]]) -> Handler:
     async def handler(args: dict[str, Any], ctx: CallContext) -> Any:
         return await fn()
@@ -191,6 +207,10 @@ HANDLERS: dict[str, Handler] = {
     "read_user_model": _read_user_model,
     "recent_conversations": _recent_conversations,
     "note_observation": _note_observation,
+    "list_reminders": _list_reminders,
+    "change_automation": _change_automation,
+    "change_reminder": _change_reminder,
+    "record_reminder_plan": _record_reminder_plan,
     "get_settings": _get_settings,
     "update_setting": _update_setting,
 }

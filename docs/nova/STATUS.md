@@ -75,7 +75,7 @@ These are leftovers. None of them block using Nova.
 
 ### Phase 3 — events and the daily planner
 
-In the checkout, nova-engine now polls a durable schedule for the four homework checks and records their outcomes. The scheduler is deployed. A real phone delivery test remains pending. The general planner, system-event intake, voice scheduling and natural-language automations are still open.
+In the checkout, nova-engine now polls a durable schedule for the four homework checks and records their outcomes. The scheduler is deployed. A real phone delivery test remains pending. The checkout also has voice scheduling and a personal reminder planner with Markdown rules, dated plan updates, and Focus-aware delivery. This newer path awaits deployment and phone validation. Generic system event reasoning is still open.
 
 Nova starts acting on a schedule. An event store, a daily plan at the planner time, and automations you write. The first automation is the homework check at 6:15, 8, 10 and 11 PM. Offers she makes in conversation ("I'll remind you Friday night") do nothing until this exists. `nova-config.yaml` from Phase 2 is the settings file this phase will schedule against.
 

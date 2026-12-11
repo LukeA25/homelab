@@ -5,10 +5,9 @@ from datetime import date, datetime, time, timedelta, timezone
 import json
 import logging
 import os
-from zoneinfo import ZoneInfo
 
 from . import store
-from .config import settings
+from . import nova_config
 
 PATH = "calendar/upcoming.json"
 ICLOUD_URL = "https://caldav.icloud.com/"
@@ -73,12 +72,11 @@ async def refresh_loop(stop: asyncio.Event) -> None:
     password = os.getenv("ICLOUD_CALDAV_APP_PASSWORD")
     if not username or not password:
         return
-    zone = ZoneInfo(settings()["display_tz"])
     # CalDAV diagnostics may contain account URLs or raw appointment data.
     logging.getLogger("caldav").setLevel(logging.CRITICAL + 1)
     while not stop.is_set():
         try:
-            data = await asyncio.to_thread(fetch, username, password, datetime.now(zone))
+            data = await asyncio.to_thread(fetch, username, password, datetime.now(nova_config.zone()))
             store.atomic_write(store.path(PATH), json.dumps(data))
             log.info("Refreshed events from %d iCloud calendars", data["calendar_count"])
         except Exception as exc:
@@ -99,7 +97,7 @@ async def read_day(args, ctx):
     if not start.date() <= day < end.date():
         return {"status": "outside_cached_range", "first_day": start.date().isoformat(),
                 "last_day": (end.date() - timedelta(days=1)).isoformat()}
-    zone = ZoneInfo(settings()["display_tz"])
+    zone = nova_config.zone()
     day_start = datetime.combine(day, time.min, zone)
     day_end = datetime.combine(day + timedelta(days=1), time.min, zone)
     matches = []

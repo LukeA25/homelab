@@ -8,10 +8,9 @@ import logging
 import os
 import socket
 from uuid import NAMESPACE_URL, uuid5
-from zoneinfo import ZoneInfo
 
 from . import calendar_events, store
-from .config import settings
+from . import nova_config
 
 SOCKET_PATH = "calendar/engine.sock"
 TIMEOUT = 60
@@ -22,7 +21,7 @@ def search(args, username, password):
     title = args["title"].strip()
     if not title or len(title) > 200:
         raise ValueError("Provide an event title or a distinctive part of its title.")
-    now = datetime.now(ZoneInfo(settings()["display_tz"]))
+    now = datetime.now(nova_config.zone())
     first = date.fromisoformat(args["start_date"]) if args.get("start_date") else now.date()
     last = (date.fromisoformat(args["through_date"]) + timedelta(days=1)
             if args.get("through_date") else first + timedelta(days=90))

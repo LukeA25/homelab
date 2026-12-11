@@ -12,20 +12,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import signal
 from datetime import datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from openai import AsyncOpenAI
 
-from . import calendar_events, calendar_service, context_files, event_engine, monitoring, notifications, observations, sessions
+from . import automation_planner, automations, calendar_events, calendar_service, context_files, event_engine, monitoring, notifications, observations, sessions
+from . import nova_config
 from .config import settings
 
 log = logging.getLogger("nova.engine")
 
-POLL_S = int(os.getenv("NOVA_ENGINE_POLL_SECONDS", "20"))
 TRANSCRIPT_CHARS = 30000
 MAX_OBSERVATIONS = 8
 
@@ -72,7 +70,7 @@ SCHEMA = {
 
 
 def transcript(session_id: str) -> str:
-    tz = ZoneInfo(settings()["display_tz"])
+    tz = nova_config.zone()
     lines = []
     for t in sessions.turns(session_id):
         when = datetime.fromtimestamp(t["ts"], tz).strftime("%H:%M")
@@ -85,7 +83,7 @@ def transcript(session_id: str) -> str:
 
 
 def build_input(job: dict[str, Any]) -> str:
-    tz = ZoneInfo(settings()["display_tz"])
+    tz = nova_config.zone()
     started = datetime.fromtimestamp(job["started_at"], tz)
     recent = "\n".join(f"- ({o['kind']}) {o['text']}" for o in observations.recent(30)) or "(none)"
     return (
@@ -158,6 +156,8 @@ async def main() -> None:
     if not settings()["openai_api_key"]:
         log.error("OPENAI_API_KEY is not configured; memory passes will fail and be retried")
     context_files.ensure_seeded()
+    nova_config.ensure_file()
+    automations.ensure_file()
     requeued = sessions.requeue_stale_running()
     if requeued:
         log.info("requeued %d interrupted memory pass(es)", requeued)
@@ -166,6 +166,18 @@ async def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     log.info("nova-engine started (model %s)", settings()["background_model"])
+    async def plan_loop():
+        while not stop.is_set():
+            try:
+                await automation_planner.tick()
+            except Exception:
+                log.exception("Automation planner loop failed")
+            try:
+                await asyncio.wait_for(stop.wait(), nova_config.load()["event_poll_seconds"])
+            except TimeoutError:
+                pass
+
+    planner_task = asyncio.create_task(plan_loop())
     calendar_task = asyncio.create_task(calendar_events.refresh_loop(stop))
     try:
         async with calendar_service.serve():
@@ -173,7 +185,8 @@ async def main() -> None:
                 try:
                     monitoring.settle()
                     await event_engine.tick()
-                    await notifications.release(event_engine.homework_count, ZoneInfo(settings()["display_tz"]))
+                    automations.queue_due()
+                    await notifications.release(event_engine.homework_count, nova_config.zone())
                 except Exception:
                     log.exception("event poll failed")
                 try:
@@ -183,12 +196,13 @@ async def main() -> None:
                     busy = False
                 if not busy:
                     try:
-                        await asyncio.wait_for(stop.wait(), POLL_S)
+                        await asyncio.wait_for(stop.wait(), nova_config.load()["event_poll_seconds"])
                     except asyncio.TimeoutError:
                         pass
     finally:
-        calendar_task.cancel()
-        await asyncio.gather(calendar_task, return_exceptions=True)
+        for task in (calendar_task, planner_task):
+            task.cancel()
+        await asyncio.gather(calendar_task, planner_task, return_exceptions=True)
 
 
 if __name__ == "__main__":

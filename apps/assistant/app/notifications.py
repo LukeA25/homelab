@@ -8,11 +8,15 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AwareDatetime, BaseModel, StrictBool
 
-from . import audit, store
+from . import audit, nova_config, store
 from .auth import require
 
 router = APIRouter()
-FRESH_SECONDS = 24 * 3600
+PLAN_PENDING = """EXISTS (SELECT 1 FROM personal_reminders r
+    JOIN automation_plans p ON p.local_day=r.local_day
+    LEFT JOIN planner_runs run ON run.local_day=r.local_day
+    WHERE r.id=notifications.event AND r.rule_id IS NOT NULL
+    AND (run.status IS NULL OR run.status<>'done'))"""
 
 
 class FocusReport(BaseModel):
@@ -30,7 +34,9 @@ def schema(db):
 
 def record_homework(db, job, count, now):
     schema(db)
-    db.execute("UPDATE notifications SET status=? WHERE day=? AND status='queued'",
+    personal = db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_reminders'").fetchone()
+    exclude = "AND event NOT IN (SELECT id FROM personal_reminders)" if personal else ""
+    db.execute(f"UPDATE notifications SET status=? WHERE day=? AND status='queued' {exclude}",
                ("superseded" if count else "cancelled", job["local_day"]))
     if count:
         db.execute("""INSERT INTO notifications(event,day,created,expires,status)
@@ -39,7 +45,7 @@ def record_homework(db, job, count, now):
 
 def focus(db, now):
     row = db.execute("SELECT * FROM focus WHERE id=1").fetchone()
-    if not row or now - row["observed"] >= FRESH_SECONDS:
+    if not row or now - row["observed"] >= nova_config.load()["focus_freshness_hours"] * 3600:
         return "unknown"
     return "on" if row["enabled"] else "off"
 
@@ -76,7 +82,7 @@ def history(device=Depends(require("notifications.read"))):
 
 async def release(check_homework, zone):
     token = os.getenv("NOTIFY_TOKEN")
-    destination = os.getenv("NOVA_HOMEWORK_PUSH_APP", "homework").strip()
+    destination = nova_config.load()["homework_push_app"]
     if destination not in ("homework", "nova"):
         raise ValueError("NOVA_HOMEWORK_PUSH_APP must be homework or nova")
     target = "/homework/" if destination == "nova" else "/"
@@ -86,15 +92,31 @@ async def release(check_homework, zone):
         db.execute("UPDATE notifications SET status='expired' WHERE status='queued' AND expires<=?", (now,))
         if not token or focus(db, now) != "off":
             return
-        row = db.execute("SELECT * FROM notifications WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+        has_personal = db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_reminders'").fetchone()
+        ready = f"AND NOT ({PLAN_PENDING})" if has_personal else ""
+        row = db.execute(f"SELECT * FROM notifications WHERE status='queued' {ready} ORDER BY created LIMIT 1").fetchone()
     if row is None:
         return
-    remaining = await check_homework(row["day"], zone)
+    personal = bool(has_personal and row["event"].startswith(("auto-", "voice-", "review-")))
+    remaining = True if personal else await check_homework(row["day"], zone)
     with closing(store.connect("events.db")) as db:
         db.execute("BEGIN IMMEDIATE")
         now = time.time()
         if focus(db, now) != "off" or row["expires"] <= now:
             return
+        if personal:
+            if db.execute(f"SELECT 1 FROM notifications WHERE event=? AND {PLAN_PENDING}", (row["event"],)).fetchone():
+                return
+            reminder = db.execute("SELECT * FROM personal_reminders WHERE id=? AND status='queued'",
+                                  (row["event"],)).fetchone()
+            if reminder is None:
+                return
+            db.execute("UPDATE personal_reminders SET status='completed' WHERE id=?", (row["event"],))
+            destination, target = "nova", "/"
+            payload = {"title": reminder["title"], "body": reminder["body"], "tag": row["event"]}
+        else:
+            payload = {"title": "Homework due tonight", "body": "Open Homework to see what’s due.",
+                       "tag": "homework-" + row["day"]}
         # Mark the attempt before handing off. A crash or timeout has an unknown outcome.
         claimed = db.execute("""UPDATE notifications SET status=?, attempted=?
             WHERE event=? AND status='queued'""", ("unknown" if remaining else "cancelled", now, row["event"]))
@@ -104,8 +126,7 @@ async def release(check_homework, zone):
         async with httpx.AsyncClient(timeout=12) as client:
             result = await client.post("http://notify:8000/api/send",
                 headers={"Authorization": f"Bearer {token}"},
-                json={"app": destination, "title": "Homework due tonight", "body": "Open Homework to see what’s due.",
-                      "url": target, "tag": "homework-" + row["day"], "ttl": 0})
+                json={"app": destination, "url": target, "ttl": 0, **payload})
             result.raise_for_status()
             counts = result.json()
         accepted, failed = counts["delivered"], counts["failed"]

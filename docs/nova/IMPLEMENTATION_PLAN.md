@@ -171,7 +171,21 @@ Rollback: `docker compose down` in `nova-engine`; check out the previous `apps/a
 
 ### Phase 3 — Event engine and planner
 
-In progress in the checkout. The first implementation schedules the four local homework checks in `events.db`, claims them in the engine, and records results. Each slot expires when the next starts (midnight for the final slot). An interrupted check can be reclaimed after 90 seconds. Live verification, general event intake, voice scheduling, persisted automations and context-dependent planning are pending.
+In progress in the checkout. The first implementation schedules the four local homework checks in `events.db`, claims them in the engine, and records results. Each slot expires when the next starts (midnight for the final slot). An interrupted check can be reclaimed after 90 seconds. Generic event reasoning and phone acceptance of the personal reminder path are pending.
+
+The personal reminder implementation adds scoped editing and listing through `nova.automations`.
+The engine seeds `automations.md` and `nova-config.yaml` under the shared Nova data directory.
+Explicit dated plan updates and changed calendar snapshots trigger reconciliation of applicable rules.
+A once rule moves out of Markdown only after the event and its source instruction are durably stored.
+The engine processes personal reminders through the existing Focus and push queue. Set
+`homework_push_app: nova` through an authorized settings update after verifying the NOVA subscription.
+Unconfigured settings inherit deployment defaults. Restarting is unnecessary for regular setting updates.
+
+Deploy the gateway and engine from the same revision. Devices without wildcard scope need
+`nova.automations` for reminders and `nova.config` for settings. Confirm a one-off reminder, then a
+conditional gym-day reminder and cancellation from an enrolled device. Neither example is seeded.
+Generic system-triggered reasoning, arbitrary proactive follow-ups, and richer notification targeting
+are separate work from the personal reminder path.
 
 SQLite event store with atomic state transitions and idempotency keys; due-event polling; authenticated system-event intake; daily planner; `automations.md`; validated `nova-config.yaml`; reconciliation; homework 6:15 / 8 / 10 / 11 PM check as the first deterministic event.
 
