@@ -20,6 +20,7 @@ services:
       NOTIFY_TOKEN: ${NOTIFY_TOKEN:-}
       GYM_NOTIFY_FIRST_SUNDAY: ${GYM_NOTIFY_FIRST_SUNDAY:-}
       GYM_NOTIFY_URL: ${GYM_NOTIFY_URL:-}
+      GYM_MAINTENANCE: ${GYM_MAINTENANCE:-}
     networks:
       - default
       - edge

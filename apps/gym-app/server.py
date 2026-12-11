@@ -24,6 +24,11 @@ def initialize():
         reviews.schema(db)
         db.execute("create index if not exists session_events on events(json_extract(payload, '$.session'))")
         db.execute("pragma user_version=1")
+    mode = os.getenv("GYM_MAINTENANCE", "").strip()
+    if mode:
+        import session_maintenance as maintenance
+
+        maintenance.run(mode, Path(DB))
 
 
 def append(event, revision):
