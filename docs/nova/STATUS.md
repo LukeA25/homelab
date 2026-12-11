@@ -38,7 +38,7 @@ Live data is `/srv/appdata/nova`. The repo only holds source, seeds and schemas.
 - App ports bind to `127.0.0.1`. Caddy reaches them by container name on the internal `edge` network.
 - Jellyfin, Home Assistant and Portainer keep their own logins and their direct ports. Uptime Kuma is only through Caddy.
 - Pi-hole was left as it was: the running container also serves LAN DNS, and `compose/pihole/.env` is missing, so recreating it from the repo would drop LAN DNS.
-- The Raspberry Pi nightstand client is retired. Its `pi-wake` credential is revoked. `internships-app` is out of scope for now.
+- The Raspberry Pi nightstand client is retired. Its `pi-wake` credential is revoked.
 - Active devices: `iphone`, `laptop`, `ipad2`, all with full access. Revoked: `legacy-shared`, `kiosk`, `ipad`, `pi-wake`.
 
 ### Phase 2 — live voice and memory (applied 2026-11-25 evening)

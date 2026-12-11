@@ -113,7 +113,7 @@ Applied with one deviation: **Pi-hole was left unchanged.** The running containe
 
 Note: `compose/caddy/Caddyfile` is bind-mounted as a single file. Editors and `sed -i` replace the file, so `caddy reload` keeps reading the old one; recreate Caddy (`docker compose up -d --force-recreate`) after editing.
 
-Decisions (2026-11-25): single sign-in per device at `auth.home.arpa`; apps with their own login (Jellyfin, Home Assistant, Uptime Kuma, Pi-hole, Portainer) keep it; Jellyfin, Home Assistant and Portainer stay directly reachable, Uptime Kuma and Pi-hole only through Caddy; Home Assistant gets an nftables rule run by the user; `internships-app` is out of scope for now. The homework Shortcuts run `add.py` over SSH and touch no app port.
+Decisions (2026-11-25): single sign-in per device at `auth.home.arpa`; apps with their own login (Jellyfin, Home Assistant, Uptime Kuma, Pi-hole, Portainer) keep it; Jellyfin, Home Assistant and Portainer stay directly reachable, Uptime Kuma and Pi-hole only through Caddy; Home Assistant gets an nftables rule run by the user. The homework Shortcuts run `add.py` over SSH and touch no app port.
 
 Design:
 - `nova-auth` (`apps/assistant/app/authsvc.py`, image built from the gateway source) answers `forward_auth` at `/verify?app=<name>`; a device needs scope `app.<name>` (`home` covers the dashboard, homepage and kiosk routes). Browsers without a session are redirected to `auth.home.arpa/login`, sign in once with their credential (or a `#token=` link), and come back through `/__auth/callback` with a 60-second single-use code that becomes a host-bound, HTTPS-only session cookie. Scripts send `Authorization: Bearer <credential>`. Every check re-reads the registry, so revocation is immediate.

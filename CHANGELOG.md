@@ -2,6 +2,11 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA personal automations
+
+- Added user-directed Markdown rules, dated plan updates, scoped reminder tools, and background reconciliation into the Focus-aware push queue. Expanded validated runtime settings for planning and delivery.
+- Reworked the root README around NOVA’s voice, tools, memory, scheduling, apps, and deployment architecture.
+
 ## NOVA Home frontend
 
 - Matched the NOVA Home background to the installed app theme and kept the launcher and voice controls within the phone viewport. Homepage voice uses Learning Grove’s default Cedar voice, drives the circuit pulses from live audio, and displays current voice activity and the latest gateway tool.
