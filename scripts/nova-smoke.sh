@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# No Docker, credentials, live data, or external providers required.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bash -n scripts/deploy.sh
+bash scripts/check-nova-deploy.sh
+python3 scripts/test_nova_backup.py
+cd apps/assistant
+uv run --no-project --python 3.12 --with-requirements requirements.txt --with pytest \
+  --with pytest-asyncio python -m pytest -q -p no:cacheprovider \
+  tests/test_registry.py tests/test_dispatch.py tests/test_approvals.py tests/test_authsvc.py

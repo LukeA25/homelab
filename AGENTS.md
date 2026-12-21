@@ -2,7 +2,7 @@
 
 These rules apply to every coding agent (Cursor, Codex, or the Nova-delegated worker) working in this repository. A nested `AGENTS.md` adds rules for its subtree and wins on conflict — for example [`apps/theology-app/mobile/AGENTS.md`](apps/theology-app/mobile/AGENTS.md) pins Expo SDK 54.
 
-Nova's design is specified in `NOVA_MASTER_DESIGN.md`; the repo-specific plan, decisions and deployment runbook are in [`docs/nova/IMPLEMENTATION_PLAN.md`](docs/nova/IMPLEMENTATION_PLAN.md). What an operations agent may do on its own is in [`docs/OPERATIONS_POLICY.md`](docs/OPERATIONS_POLICY.md).
+For NOVA V2, follow [the specification](NOVA_V2_ARCHITECTURE_AND_IMPLEMENTATION.md) over conflicting V1 design choices. Plan one numbered phase at a time in [BUILD_STATUS.md](docs/nova/BUILD_STATUS.md). Record source, test, deployment and device evidence separately, verify an isolated restore before migration and stop at each exit gate. Keep the [V1 runbook](docs/nova/IMPLEMENTATION_PLAN.md) and [operations policy](docs/OPERATIONS_POLICY.md) handy.
 
 `AGENTS.md` is guidance, not a security boundary. The technical controls are: the worker has no Docker socket, `ops-runner` refuses protected stacks without a user approval relayed by the gateway, `scripts/deploy.sh` never auto-deploys Nova-critical stacks, and the gateway enforces device scopes and approval policy. Keep this file in sync with them.
 
@@ -27,7 +27,7 @@ The protection is about **runtime impact**, not about which files you touch. You
 | `assistant` (Nova gateway: live and push-to-talk voice, device auth, tools, approvals, live-session sideband) | `compose/assistant/`, `apps/assistant/` | stop, restart, rebuild, recreate, `compose/assistant/restart.sh`, `docker compose up` in that stack, `.env` change plus recreate. A restart also ends every live conversation in progress. | files under `/srv/appdata/nova/context/` (read on every turn); `/srv/appdata/nova/nova-config.yaml` (read at each live session start); `/srv/appdata/nova/auth/devices.db` (device registry). Source code is baked into the image. |
 | `nova-auth` (per-device sign-in for every gated `*.home.arpa` app and the kiosk routes; Caddy `forward_auth`) | `compose/nova-auth/`, `apps/assistant/app/authsvc.py` | stop, restart, rebuild, recreate; `AUTH_SECRET` change signs every browser out. If it is down, gated hosts fail closed. | `/srv/appdata/nova/auth/devices.db` (read-only mount) |
 | `notify` (Nova push delivery) | `compose/notify/`, `apps/notify/` | restart, rebuild or recreate interrupts notification delivery | — |
-| `ops-runner` (only holder of the Docker socket; executes approved operations) | `compose/ops-runner/`, `apps/ops-runner/` | any restart or rebuild. **Manual-only**: apply from the host, never through itself or the worker. | — |
+| `ops-runner` (executes approved operations via the Docker socket, which Portainer also mounts) | `compose/ops-runner/`, `apps/ops-runner/` | any restart or rebuild. **Manual-only**: apply from the host, never through itself or the worker. | — |
 | `caddy` (TLS and routing for `assistant.home.arpa` and every `*.home.arpa` host) | `compose/caddy/Caddyfile`, `compose/caddy/private/*.caddy` | restart, reload, recreate | none until reloaded |
 | `dashboard` (serves the kiosk `/control`, `/api/rooms` and related routes on the assistant hostname) | `compose/dashboard/`, `apps/dashboard/` | restart, rebuild | none until rebuilt |
 | `pihole` (resolves `*.home.arpa` for tailnet clients) | `compose/pihole/` | restart, recreate, DNS record edits via `pihole-FTL --config dns.hosts` | live DNS config edits |
@@ -57,11 +57,12 @@ Inside `agent-worker` there is no Docker access. Use `homelab-ops` (`stacks`, `p
 
 ### Deploys
 
-`scripts/deploy.sh` (run by CI on push to `main`) deploys changed routine stacks and `agent-worker` automatically. It never deploys `caddy`, `dashboard`, `pihole`, `assistant`, `nova-auth`, `notify` or `ops-runner`; it lists them as "NOT deployed". Apply those by hand, after approval, with `cd compose/<stack> && docker compose up -d --build`.
+`scripts/deploy.sh` (run by CI on push to `main`) allows only the eight routine stacks above. Keep its allowlist and `apps/ops-runner` aligned and run `bash scripts/nova-smoke.sh` after changes. Other matched stacks require separate manual action after approval. Check [source and live differences](docs/nova/PHASE_0.md) first. The deployed runner still treats Notify as routine. Never rely on that classification.
 
 ### Recovery path independent of Nova
 
 - SSH to the homelab over Tailscale (`100.101.135.109`) or the LAN.
+- For Pi-hole, follow the [DNS recovery notes](docs/nova/PHASE_0.md#dns-and-independent-recovery) before any restart. The checked-in Compose configuration would drop LAN DNS on recreation.
 - `cd /home/landerson/homelab/compose/<stack> && docker compose up -d` (add `--build` for app stacks).
 - Portainer at `https://100.101.135.109:9443`.
 - App ports are bound to `127.0.0.1` only. If Caddy, DNS or `nova-auth` is down, reach an app from the host (`curl 127.0.0.1:<port>`) or over an SSH tunnel: `ssh -L 8000:127.0.0.1:8000 landerson@100.101.135.109`, then open `http://localhost:8000`. Jellyfin (8096), Home Assistant (8123) and Portainer (9443) stay directly reachable.

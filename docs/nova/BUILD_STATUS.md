@@ -1,0 +1,64 @@
+# NOVA V2 build status
+
+## Phase 0 plan · 2026-12-21
+
+Baseline on main at 7a3ca827e3f1bb09592ac4ef643fa29af9a88d43. Only the V2 specification and December 20 implementation decisions were untracked on entry. Preserve both. Follow §8 and Appendix B of the V2 specification. The work order stops before Phase 1.
+
+1. P0-01 Compare source, images, effective tools and policy. Trace routes, stores, dependencies and callers.
+2. P0-02 Run existing isolated tests and builds. Measure capacity and rehearse a consistent SQLite backup and restore in scratch space.
+3. P0-03 Diagnose resolver, boot, independent access, authentication and monitoring. Require separate approval before changing live infrastructure.
+4. P0-04 Check Actions, collect phone observations where possible and document ownership, risks, decisions and acceptance criteria.
+5. P0-05 Add lightweight smoke, backup and deploy protection checks. Repeat checks, report gaps and review the exit gate with Luke.
+
+No feature implementation, production migration, deployment, public exposure or paid provider call in this plan.
+
+## Phase 0 handoff
+
+**GO for isolated Phase 1 development.** No remaining Phase 0 finding prevents local work on contracts, migration design or tests against disposable databases. Luke confirmed independent access and approved ADR 0001. [Runtime differences and recovery steps](PHASE_0.md) are recorded. The retained backup passed verification. **Production migration and rollout remain blocked.** Phase 1 may close with a documented blocked rollout under §8. No implementation or deployment is authorized by this assessment.
+
+**Source and impact.** The baseline was also origin/main. The local commit is titled `Record NOVA V2 Phase 0 audit and guard backups and deployments`. Locate it with `git log --all -1 --format=%H --grep='^Record NOVA V2 Phase 0 audit and guard backups and deployments$'`. AGENTS.md and CHANGELOG.md describe the operating change. scripts/deploy.sh now restricts auto-deploy to the eight routine stacks, lists Gym for manual handling and fails on a missing diff base. No app, API, schema or data owner changed. Luke approved a local encryption key for backups only. No service permissions changed. No push or deployment. The self-hosted main sync resets this checkout, so preserve local commits before syncing.
+
+**Operations.** Luke approved the Pi-hole start and bridge reconnection separately. The same image 8ea95136e7c8 is healthy. Both DNS paths were verified and Luke loaded example.com and NOVA Home on the iPhone with Tailscale DNS back on. No other runtime change was applied by the agent. Follow the [DNS rollback procedure](PHASE_0.md#dns-and-independent-recovery) under fresh approval. For source rollback revert the Phase 0 patch in isolation and suspend automatic deploys until the routine-only guard is restored. There is no data migration to reverse.
+
+### ADR 0001 · Preserve existing service boundaries
+
+Accepted by Luke on 2026-12-21. Keep WebRTC, gateway/engine isolation, scoped capability dispatch, device checks, worker and runner contracts, domain app authority and dashboard telemetry. Extend the durable scheduler and Focus-aware outbox in place. Migrate knowledge and standing rules incrementally with a single writer per record. Retain raw evidence and versioned recovery. A rewrite or second scheduler would duplicate delivery and complicate rollback. Shared source with separately deployed images requires compatibility checks before each cutover. Reserve a verified checkpoint, dry-run counts, idempotent rerun and prior-image rollback for each migration. This decision grants no production permissions.
+
+### Requirements and acceptance ledger
+
+Each row tracks a distinct gate. All automated evidence here is local. Existing CI runs only the deploy workflow. Image IDs and source paths are in the [audit matrix](PHASE_0.md#source-and-running-services).
+
+| Requirement / issue | Status | Evidence and acceptance |
+|---|---|---|
+| §8 Phase 0 item 1 P0-01 inventory | code verified | Compose, Caddyfile, registry, sessions, events, runtime image comparisons and data map audited. Gateway/engine and runner divergence reproduced. |
+| §8 Phase 0 item 2 P0-02 restore and tests | code verified | scripts/nova-backup.py and scripts/test_nova_backup.py. Verified four DBs and 25 files restored privately. 153 existing pytest tests, five Node files, Gym browser test, three additional parsers and six web builds passed. A separate retained database-only archive passed decryption and isolated verification. See [recovery steps](PHASE_0.md#retained-database-backup). |
+| §8 Phase 0 item 3 P0-03 DNS | device accepted | Host TCP/UDP and LAN checks passed after the two approved operations. Luke confirmed public and private access on iPhone. |
+| §8 Phase 0 item 3 P0-03R recovery / A24 | in progress | Luke confirmed independent access. Boot ordering, physical firmware check, monitor coverage and full host restore need a local maintenance window. |
+| §8 Phase 0 item 4 P0-04 audit and decision | code verified | ADR above accepted. No failed GitHub run located. Need a specific run to investigate further. Companion guide unavailable. |
+| §8 Phase 0 item 4 P0-04D phone / A01, A05 | in progress | Home reachable. No measured cold voice latency, transcript clipping, animation, authenticated sub-app or alert observations yet. |
+| §8 Phase 0 item 5 P0-05 safeguards / A17 | code verified | scripts/check-nova-deploy.sh and scripts/nova-smoke.sh passed. Fake Docker reproduced policy gap before patch. No deployed revision. |
+
+### Phase 1 gates
+
+| Issue and status | Blocks | Required evidence |
+|---|---|---|
+| P0-02 checkpoint · in progress | Any production migration | Take a fresh protected checkpoint of every affected store and file with writers paused under approval. Verify a separate recovery copy, repeat migration on fixtures, compare counts and evidence, test rollback and name the single writer. The retained database archive is consistent per database only. |
+| P0-06 runner drift · blocked | Reliance on live runner policy and protected operations | The current runner permits Notify and protects the engine. Reconcile the effective allowlist, test approval binding, and verify on the host after a separately approved manual rollout. Until then apply the stricter restrictions. |
+| P0-08 shared release · blocked | A shared change reaching production, including an engine-only auto-deploy | Verify a compatible gateway/engine pair, auth dependencies, schema versions and rollback. Require approval before any protected change. Recheck the four missing tools in an authorized session after rollout. Keep work local while a push could deploy an incompatible engine. |
+
+### Follow-up that can wait
+
+| Issue | When to revisit | Acceptance |
+|---|---|---|
+| P0-03R / P0-07 DNS and power · in progress | Before any Pi-hole recreation, networking or boot work, with a local maintenance window. Complete resilience drills in Phase 7. | Reconcile LAN and tailnet bindings, missing environment file and live records. Verify firmware recovery, external monitoring, SSH, DNS and login across an approved restart. Review the missing preflight guide if available. |
+| P0-04D / P0-09 phone · in progress | Capture before changes to the affected experience. Phase 2 for apps and push, Phase 3 for voice, Phase 8 for native. | Open Homework and Gym, record alert origin, duplicate and Focus behavior. Time cold voice, transcript accuracy and animation. Phase 1 still requires its own reconnect, status and scoped action acceptance. |
+| P0-10 delivery and memory · not started | Phases 2–4 | Verify Gym and Homework share one outbox and app, deny unscoped access and distinguish skipped, unchanged, written and failed memory passes. |
+| P0-11 CI and recovery · not started | Phase 7, or sooner on a concrete failed run | Inspect the failing run if supplied. Pin build inputs, track image provenance, address tracked dependencies and Finance readiness, protect local work, exercise staged rollback and establish recurring off-host backups and key recovery. |
+
+### Closeout verification · 2026-12-21 UTC
+
+- Verified the encrypted database archive from disk in a new temporary directory. Its four checksums, SQLite integrity and foreign key checks passed. The restored counts match the [audit](PHASE_0.md#backup-and-restore-procedure). The archive and separate key are on the same host. No full-host recovery is claimed.
+- Review found the original path check rejected a safe temporary destination under an empty sandbox .git mount. The backup helper now recognizes Git HEAD files and worktree markers. Added tests for refusing repository, worktree, source and existing destinations, owner-only modes and database-only output. The deploy simulation also checks Gym and zero calls on a missing diff base.
+- Re-ran Bash syntax checks and `bash scripts/nova-smoke.sh` including the deploy guard, backup fixture and 48 assistant tests. Full reruns using the [baseline commands](PHASE_0.md#repeatable-baseline) passed all 102 assistant and 9 ops-runner tests. The 48 smoke tests overlap the full suite. Existing deprecation warnings remain. No frontend or application code changed during closeout.
+
+Phase 1 and subsequent phases are **not started**.

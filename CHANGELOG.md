@@ -2,6 +2,12 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 0
+
+- Restricted automatic deployment to the eight routine stacks. Worker, Home Assistant and Portainer now require manual action. Missing diff bases fail the deploy job.
+- Added local smoke checks, a SQLite backup and isolated restore rehearsal, and the [Phase 0 audit and recovery notes](docs/nova/PHASE_0.md). Restored Pi-hole connectivity on the host with an approved start and bridge reconnection. Boot recovery remains open.
+- Added database-only backups and verified the retained encrypted Nova archive in an isolated restore. A separate full checkpoint is still needed before production migrations.
+
 ## NOVA personal automations
 
 - Added user-directed Markdown rules, dated plan updates, scoped reminder tools, and background reconciliation into the Focus-aware push queue. Expanded validated runtime settings for planning and delivery.
