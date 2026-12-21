@@ -10,7 +10,7 @@
   var BASE = "/__notify";
 
   function onIphone() {
-    return Object.prototype.hasOwnProperty.call(window.navigator, "standalone");
+    return "standalone" in window.navigator;
   }
 
   function installed() {
