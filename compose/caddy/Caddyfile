@@ -185,6 +185,13 @@ https://nova.home.arpa {
 	import nova_section guitar guitar-app:8000
 	import nova_section finance finance-app:8000
 
+	# V2 revalidates Home cookies, origin and job ownership at the gateway.
+	handle /api/v2/* {
+		reverse_proxy assistant:8000 {
+			flush_interval -1
+		}
+	}
+
 	# The gateway validates the NOVA session and checks nova.voice for each call.
 	@nova_live path_regexp nova_live ^/api/live/(start|conv_[0-9a-f]{16}(/end)?)$
 	handle @nova_live {

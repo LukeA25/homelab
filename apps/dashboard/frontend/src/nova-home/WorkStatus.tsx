@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+
+type Job = {
+  id: string;
+  title: string;
+  revision: number;
+  status: string;
+  cancelable: boolean;
+  updated: number;
+  created: number;
+  progress: number | null;
+  reason?: string;
+};
+
+const labels: Record<string, string> = {
+  awaiting_approval: "Waiting for approval", retry_wait: "Waiting to retry",
+  awaiting_input: "Needs your input", outcome_unknown: "Outcome unconfirmed",
+  queued: "Queued", running: "In progress", canceled: "Canceled",
+  failed: "Failed", succeeded: "Completed",
+};
+const done = (j: Job) => ["succeeded", "failed", "canceled"].includes(j.status);
+const url = "/api/v2/jobs";
+
+function JobLine({ job, refresh }: { job: Job; refresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (done(job)) return;
+    const timer = setInterval(() => setNow(Date.now()), 10000);
+    return () => clearInterval(timer);
+  }, [job.status]);
+  const seconds = Math.max(0, Math.round((done(job) ? job.updated : now / 1000) - job.created));
+  async function cancel() {
+    setBusy(true);
+    try {
+      const res = await fetch(url + "/" + encodeURIComponent(job.id) + "/cancel", {
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ revision: job.revision }), signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok || (await res.json()).status !== "success") throw new Error();
+      refresh();
+    } catch {
+      setError("Cancellation unconfirmed. Check the latest status.");
+    } finally { setBusy(false); }
+  }
+  return <details className="job-line">
+    <summary>{job.title} <span>{labels[job.status]}{job.progress != null && " · " + job.progress + "%"}</span></summary>
+    <small>{seconds}s elapsed · Updated {new Date(job.updated * 1000).toLocaleTimeString()}</small>
+    {job.reason && <p>{job.reason}</p>}
+    {job.cancelable && <button disabled={busy} onClick={cancel}>Cancel request</button>}
+    {error && <p role="alert">{error}</p>}
+  </details>;
+}
+
+export function WorkStatus() {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [message, setMessage] = useState("");
+  const [generation, restart] = useState(0);
+  const refresh = () => restart(n => n + 1);
+  useEffect(() => {
+    let stream: EventSource | undefined;
+    let timer: number;
+    let stopped = false;
+    function retry() {
+      stream?.close();
+      if (stopped) return;
+      setMessage("Work status unavailable · Reconnecting…");
+      setJobs([]);
+      timer = window.setTimeout(refresh, 5000);
+    }
+    async function connect() {
+      const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error();
+      const snapshot = await response.json();
+      if (stopped) return;
+      setJobs(snapshot.jobs);
+      setMessage("");
+      stream = new EventSource(url + "/stream?cursor=" + snapshot.cursor);
+      stream.onerror = retry;
+      stream.addEventListener("reset", refresh);
+      stream.addEventListener("job", event => {
+        const next: Job = JSON.parse((event as MessageEvent).data);
+        setJobs(old => old.some(j => j.id === next.id && j.revision >= next.revision)
+          ? old : [next, ...old.filter(j => j.id !== next.id)]);
+      });
+    }
+    void connect().catch(retry);
+    const resume = () => { if (!document.hidden) refresh(); };
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      stream?.close();
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [generation]);
+  const active = jobs.filter(j => !done(j));
+  const recent = jobs.filter(done).slice(0, 3);
+  const headline = active.length ? active.length + " active" : "Recent work";
+  return <>
+    {createPortal(message || (active.length ? headline : ""), document.getElementById("voice-work")!)}
+    <div role="status" className="work-note">{message || (jobs.length ? headline : "")}</div>
+    {active.map(job => <JobLine key={job.id} job={job} refresh={refresh} />)}
+    {!!recent.length && <details className="job-history">
+      <summary>Last {recent.length} {recent.length === 1 ? "request" : "requests"}</summary>
+      {recent.map(job => <JobLine key={job.id} job={job} refresh={refresh} />)}
+    </details>}
+  </>;
+}

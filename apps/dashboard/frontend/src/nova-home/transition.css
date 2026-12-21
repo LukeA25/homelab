@@ -219,3 +219,11 @@ body.nova-home-page {
   .nova-home-page .caption { padding-block: 7px; }
   .nova-home-page .caption span { max-height: clamp(2.8em, 10dvh, 4.25em); }
 }
+
+.nova-home-page #nova-jobs { font-size: 14px; overflow-wrap: anywhere; }
+.nova-home-page .work-note:not(:empty) { margin-top: 14px; color: var(--mint); font-weight: 600; }
+.nova-home-page #nova-jobs summary { padding-block: 10px; cursor: pointer; }
+.nova-home-page .job-line { border-bottom: 1px solid var(--line); }
+.nova-home-page .job-line span { color: var(--amber); margin-left: 4px; }
+.nova-home-page .job-line small, .nova-home-page .job-history > summary { color: var(--muted); }
+.nova-home-page .job-line button { display: block; background: none; border: none; min-height: 44px; padding: 0; color: var(--amber); }
