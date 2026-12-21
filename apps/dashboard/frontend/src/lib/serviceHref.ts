@@ -4,6 +4,7 @@ const NOVA_SECTIONS: Record<string, string> = {
   Theology: "/theology/",
   Guitar: "/guitar/",
   Finance: "/finance/",
+  Gym: "/gym/",
 };
 
 export function serviceHref(name: string, href: string) {

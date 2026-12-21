@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Awaitable, Callable
 
-from . import jobs, migrations, approvals, automations, calendar_events, calendar_service, context_files, finance, gym, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
+from . import jobs, migrations, approvals, automations, calendar_events, calendar_service, context_files, finance, gym, guitar, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
 from .devices import Device
 
 
@@ -203,6 +203,31 @@ def _noargs(fn: Callable[[], Awaitable[Any]]) -> Handler:
 
 
 HANDLERS: dict[str, Handler] = {
+    "finance_budget": finance.ledger("budget"),
+    "finance_categories": finance.ledger("categories"),
+    "finance_investments": finance.ledger("investments"),
+    "finance_transactions": finance.ledger("transactions"),
+    "finance_add": finance.ledger("add"),
+    "finance_edit": finance.ledger("edit"),
+    "finance_assign": finance.ledger("assign"),
+    "finance_projection": finance.ledger("projection"),
+    "finance_rule": finance.ledger("rule"),
+    "finance_delete": finance.ledger("delete"),
+    "gym_activity": gym.journal,
+    "gym_log_weight": gym.journal,
+    "gym_log_set": gym.journal,
+    "guitar_list_songs": guitar.library("songs", "GET"),
+    "guitar_add_song": guitar.library("songs", "POST"),
+    "guitar_edit_song": guitar.library("songs", "PATCH"),
+    "guitar_delete_song": guitar.library("songs", "DELETE"),
+    "guitar_list_playlists": guitar.library("playlists", "GET"),
+    "guitar_add_playlist": guitar.library("playlists", "POST"),
+    "guitar_edit_playlist": guitar.library("playlists", "PATCH"),
+    "guitar_delete_playlist": guitar.library("playlists", "DELETE"),
+    "get_system_health": monitoring.system_health,
+    "get_homework": homework.get_assignment,
+    "edit_homework": homework.edit_assignment,
+    "delete_homework": homework.delete_assignment,
     "get_rooms": _noargs(ha.get_rooms),
     "set_room_lights": _set_room_lights,
     "apply_scene": lambda args, ctx: ha.apply_scene(args["scene"]),
@@ -222,6 +247,8 @@ HANDLERS: dict[str, Handler] = {
     "calendar_day": calendar_events.read_day,
     "calendar_search": calendar_service.search_events,
     "calendar_list": calendar_service.list_calendars,
+    "calendar_edit": calendar_service.approved_revision("edit"),
+    "calendar_cancel": calendar_service.approved_revision("cancel"),
     "calendar_create": calendar_service.create_event,
     "learning_goals": planning.learning_goals,
     "recent_place_events": planning.recent_places,

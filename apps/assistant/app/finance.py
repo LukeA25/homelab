@@ -1,9 +1,10 @@
-"""Read-only finance summary via the dashboard proxy (no Plaid calls)."""
+"""Cached finance data and isolated app-local ledger operations."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import os
 import httpx
 
 from .config import settings
@@ -37,3 +38,19 @@ async def get_summary() -> dict[str, Any]:
         "focus": focus,
         "error": data.get("error"),
     }
+
+
+def ledger(operation):
+    async def handler(args, ctx):
+        token = os.getenv("FINANCE_NOVA_TOKEN")
+        if not token:
+            return {"ok": False, "error": "Finance integration is not configured"}
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            response = await client.post("http://finance-app:8000/api/nova/" + operation,
+                                         headers={"Authorization": "Bearer " + token}, json=args)
+            if 400 <= response.status_code < 500:
+                return {"ok": False, "error": "Finance rejected the request", "status_code": response.status_code}
+            response.raise_for_status()
+            return response.json()
+
+    return handler

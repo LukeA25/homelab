@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -66,13 +67,17 @@ def public_key() -> str:
     return _PUBLIC_B64
 
 
-def send(app: str, title: str, body: str, url: str, tag: str, *, ttl: int = 86400) -> dict[str, int]:
+def send(app: str, title: str, body: str, url: str, tag: str, *, ttl: int = 86400, fingerprint: str | None = None) -> dict[str, int]:
     _load()
     payload = json.dumps({"title": title, "body": body, "url": url, "tag": tag})
     delivered = 0
     removed = 0
     failed = 0
+    unknown = 0
     for row in db.for_app(app):
+        if app == "nova" and (not row["endpoint"].startswith("https://web.push.apple.com/")
+                              or hashlib.sha256(row["endpoint"].encode()).hexdigest() != fingerprint):
+            continue
         try:
             webpush(
                 subscription_info={
@@ -88,12 +93,14 @@ def send(app: str, title: str, body: str, url: str, tag: str, *, ttl: int = 8640
         except WebPushException as exc:
             status = exc.response.status_code if exc.response is not None else None
             if status in (404, 410):
-                db.delete(row["endpoint"])
+                db.delete(row["endpoint"], app)
                 removed += 1
+            elif status is None:
+                unknown += 1
             else:
                 failed += 1
                 log.warning("push to %s failed: %s", app, status or type(exc).__name__)
         except Exception as exc:
-            failed += 1
+            unknown += 1
             log.warning("push to %s failed: %s", app, type(exc).__name__)
-    return {"delivered": delivered, "removed": removed, "failed": failed}
+    return {"delivered": delivered, "removed": removed, "failed": failed, "unknown": unknown}

@@ -47,6 +47,65 @@ def event_bounds(args):
     return begins, finishes
 
 
+def revise_event(client, calendar, args, operation):
+    """Resolve the exact approved slot again and conditionally mutate one plain event."""
+    from icalendar import Calendar
+    from urllib.parse import urlsplit
+
+    start, end = event_bounds(args)
+    zone = nova_config.zone()
+    begins = calendar_events.event_time(start, zone)
+    finishes = calendar_events.event_time(end, zone)
+    if finishes - begins > timedelta(days=31):
+        raise ValueError("Unsupported event duration")
+    candidates = calendar.search(start=begins, end=finishes, event=True, expand=False, summary=args["title"])
+    conflict = {"ok": False, "status": "conflict", "error": "Search again or use Calendar for this event."}
+    if len(candidates) != 1:
+        return conflict
+    url = str(candidates[0].url)
+    target = urlsplit(url)
+    if target.scheme != "https" or not (target.hostname or "").endswith(".icloud.com") or not url.startswith(str(calendar.url).rstrip("/") + "/"):
+        return conflict
+    current = client.request(url)
+    etag = current.headers.get("ETag")
+    if current.status != 200 or not etag or not etag.startswith('"') or not etag.endswith('"'):
+        return conflict
+    doc = Calendar.from_ical(current.raw)
+    events = doc.walk("VEVENT")
+    if len(events) != 1:
+        return conflict
+    item = events[0]
+    if any(k in item for k in ("RRULE", "RDATE", "EXDATE", "RECURRENCE-ID", "ATTENDEE", "ORGANIZER", "DURATION")):
+        return conflict
+    if (str(item.get("SUMMARY")) != args["title"] or str(item.get("STATUS")) == "CANCELLED"
+            or item.decoded("DTSTART") != start or item.decoded("DTEND") != end):
+        return conflict
+    headers = {"If-Match": etag}
+    if operation == "cancel":
+        response = client.request(url, method="DELETE", headers=headers)
+    else:
+        new_start, new_end = event_bounds({"start": args["new_start"], "end": args["new_end"]})
+        for key, value in (("SUMMARY", args["new_title"]), ("DTSTART", new_start), ("DTEND", new_end),
+                           ("DTSTAMP", datetime.now(timezone.utc)), ("SEQUENCE", int(item.get("SEQUENCE", 0)) + 1)):
+            item.pop(key, None)
+            item.add(key, value)
+        headers["Content-Type"] = "text/calendar; charset=utf-8"
+        response = client.request(url, method="PUT", body=doc.to_ical().decode(), headers=headers)
+    if response.status == 412:
+        return conflict
+    if response.status not in (200, 204):
+        return {"ok": False, "status": "unknown"}
+    return {"status": "cancelled" if operation == "cancel" else "edited"}
+
+
+def approved_revision(operation):
+    async def handler(args, ctx):
+        if not ctx.approval_id:
+            raise RuntimeError("Calendar changes require approval")
+        return await _call(operation, args)
+    return handler
+
+
 def calendars_or_create(operation, args, username, password):
     from caldav import DAVClient
     from caldav.lib.error import ConsistencyError
@@ -66,6 +125,8 @@ def calendars_or_create(operation, args, username, password):
             raise ValueError("Provide an event title of 1 to 300 characters.")
         begins, finishes = event_bounds(args)
         calendar = matches[0]
+        if operation in {"edit", "cancel"}:
+            return revise_event(client, calendar, args, operation)
         identity = json.dumps([str(calendar.url), title, begins.isoformat(), finishes.isoformat()])
         uid = str(uuid5(NAMESPACE_URL, identity))
         try:
@@ -92,7 +153,7 @@ async def serve():
         try:
             request = json.loads(await asyncio.wait_for(reader.readline(), 5))
             operation, args = request["operation"], request["args"]
-            if operation not in {"search", "list", "create"}:
+            if operation not in {"search", "list", "create", "edit", "cancel"}:
                 raise ValueError("Unknown calendar operation.")
             if lock.locked():
                 result = {"status": "busy", "ok": False, "error": "Another calendar request is running."}
@@ -108,7 +169,7 @@ async def serve():
                       "error": "Check the calendar name, date range, or start and end times."}
         except Exception as exc:
             LOG.warning("Calendar request failed (%s)", type(exc).__name__)
-            result = {"status": "unknown" if operation == "create" else "unavailable", "ok": False}
+            result = {"status": "unknown" if operation in {"create", "edit", "cancel"} else "unavailable", "ok": False}
         try:
             writer.write(json.dumps(result).encode() + b"\n")
             await writer.drain()
@@ -141,7 +202,7 @@ async def _call(operation, args):
             await writer.drain()
             return json.loads(await reader.readline())
     except (OSError, TimeoutError, ValueError):
-        return {"status": "unknown" if operation == "create" and writer else "unavailable", "ok": False}
+        return {"status": "unknown" if operation in {"create", "edit", "cancel"} and writer else "unavailable", "ok": False}
     finally:
         if writer:
             writer.close()

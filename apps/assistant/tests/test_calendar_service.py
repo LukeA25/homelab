@@ -39,3 +39,32 @@ async def test_live_search_and_creation_use_private_engine(monkeypatch):
 
 def test_calendar_writes_require_approval():
     assert dispatch.registry.get("calendar_create").policy == "approval"
+
+
+@pytest.mark.parametrize("operation", ["cancel", "edit"])
+def test_conditional_calendar_change(operation):
+    from icalendar import Calendar
+    client = MagicMock()
+    cal = SimpleNamespace(url="https://caldav.icloud.com/cal/")
+    cal.search = lambda **kw: [SimpleNamespace(url=cal.url + "one.ics")]
+    current = SimpleNamespace(status=200, headers={"ETag": '"v1"'}, raw="""BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:one
+SUMMARY:Retreat
+DTSTART;VALUE=DATE:20990101
+DTEND;VALUE=DATE:20990102
+END:VEVENT
+END:VCALENDAR
+""")
+    args = dict(title="Retreat", start="2099-01-01", end="2099-01-02", new_title="New",
+                new_start="2099-01-03", new_end="2099-01-04")
+    client.request.side_effect = [current, SimpleNamespace(status=204), current]
+    result = calendar_service.revise_event(client, cal, args, operation)
+    assert result["status"] in {"edited", "cancelled"}
+    assert client.request.call_args.kwargs["headers"]["If-Match"] == '"v1"'
+    if operation == "edit":
+        assert str(Calendar.from_ical(client.request.call_args.kwargs["body"]).walk("VEVENT")[0]["SUMMARY"]) == "New"
+    current.raw = current.raw.replace("UID:one", "UID:one\nRRULE:FREQ=WEEKLY")
+    assert calendar_service.revise_event(client, cal, args, operation)["status"] == "conflict"
+    assert client.request.call_count == 3

@@ -68,10 +68,13 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
   }
 
   async function negotiate(session, offer) {
+    const talk = globalThis.document?.getElementById("talk");
+    const checkin = talk?.dataset?.checkin;
+    if (checkin) delete talk.dataset.checkin;
     const response = await fetch("/api/live/start", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ sdp: offer.sdp }),
+      body: JSON.stringify({ sdp: offer.sdp, checkin }),
       redirect: "error",
       signal: AbortSignal.timeout(45000),
     });

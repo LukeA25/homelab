@@ -158,7 +158,7 @@ def change_rule(args, ctx):
     audit.state_change(store_name="automations", reason=action, evidence=ctx.user_text,
                        explicit=True, automation_id=key, old=old, new=rules.get(key))
     return {"ok": True, "id": key, "rule": rules.get(key), "scheduled": False,
-            "note": "Saved rule. The planner will evaluate it; no concrete delivery is guaranteed by this edit."}
+            "note": "Removed rule." if action == "remove" else "Saved rule. The planner will evaluate it; no concrete delivery is guaranteed by this edit."}
 
 
 def change_reminder(args, ctx):
@@ -219,7 +219,7 @@ def record_plan(args, ctx):
 
 def listing():
     with connection() as db:
-        reminders = db.execute("""SELECT id,rule_id,due,title,status FROM personal_reminders
+        reminders = db.execute("""SELECT id,rule_id,due,title,body,status FROM personal_reminders
             WHERE status IN ('scheduled','queued') ORDER BY due LIMIT 50""").fetchall()
     zone = nova_config.zone()
     return {"rules": read(), "reminders": [dict(row) | {"at": datetime.fromtimestamp(row["due"], zone).isoformat()} for row in reminders]}

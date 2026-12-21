@@ -23,7 +23,7 @@ OUTPUT = {
             "decision": {"type": "string", "enum": ["schedule", "cancel", "keep"]},
             "at": {"type": ["string", "null"]},
             "title": {"type": "string"}, "body": {"type": "string"},
-            "mode": {"type": "string", "enum": ["reminder", "conversation"]},
+            "mode": {"type": "string", "enum": ["reminder", "conversation", "question"]},
         },
     }}},
 }
@@ -79,7 +79,7 @@ leaves the previous event intact. If the rule clearly doesn't apply that day, us
 Interpret relative dates in a once rule using its saved_at timestamp. For recurring rules schedule at most one reminder on the target date. For once rules an unambiguous
 future date within one year is allowed. Never invent a time, roll a passed time forward, or schedule in
 the past. Use ISO 8601 with the actual UTC offset at the requested local time. Use short factual push
-copy. Use conversation only if the user explicitly requested a check-in or a discussion,
+copy. Use question only for explicitly requested yes/no questions about plans. Put the question in body. Use conversation only if the user explicitly requested a check-in or a discussion,
 and prefer the configured conversation time when the user leaves the time flexible.
 Return no operations, calendar writes, tool calls or follow-up rules.""",
             input=json.dumps(payload, ensure_ascii=False),
@@ -96,7 +96,7 @@ def validate(decisions, rules, day, now):
             raise ValueError("Unknown planner decision")
         if item["decision"] != "schedule":
             continue
-        if item["mode"] not in ("reminder", "conversation"):
+        if item["mode"] not in ("reminder", "conversation", "question"):
             raise ValueError("Invalid notification mode")
         due = datetime.fromisoformat(item["at"])
         if due.utcoffset() is None or due.timestamp() > now.timestamp() + 366 * 86400:

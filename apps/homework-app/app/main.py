@@ -48,6 +48,7 @@ class AssignmentCreate(BaseModel):
 
 
 class AssignmentUpdate(BaseModel):
+    estimateMinutes: Optional[int] = Field(default=None, ge=1, le=1440)
     courseCode: Optional[str] = None
     title: Optional[str] = Field(default=None, min_length=1)
     due: Optional[str] = Field(default=None, min_length=1)
@@ -103,6 +104,7 @@ def _serialize(row: sqlite3.Row, colors: dict[str, str], now: datetime) -> dict[
         "courseName": row["course_name"],
         "color": colors.get(row["course_code"], "#5B8CFF"),
         "due": row["due"],
+        "estimateMinutes": row["estimate_minutes"],
         "notes": row["notes"] or "",
         "source": row["source"],
         "done": done,
@@ -118,7 +120,7 @@ def _serialize(row: sqlite3.Row, colors: dict[str, str], now: datetime) -> dict[
 
 _SELECT = """
     SELECT a.id, a.title, a.course_code, a.due, a.due_raw, a.source, a.created_at,
-           a.done, a.completed_at, a.notes, a.recurrence_id, a.recurring, a.weekday,
+           a.done, a.completed_at, a.notes, a.estimate_minutes, a.recurrence_id, a.recurring, a.weekday,
            a.repeat_until, c.name AS course_name
     FROM assignments a
     JOIN courses c ON c.code = a.course_code
@@ -354,6 +356,9 @@ def update_assignment(assignment_id: int, body: AssignmentUpdate) -> dict[str, A
             values.append(normalize_due(fields["due"]))
             sets.append("due_raw = ?")
             values.append(fields["due"])
+        if "estimateMinutes" in fields:
+            sets.append("estimate_minutes = ?")
+            values.append(fields["estimateMinutes"])
         if "notes" in fields:
             sets.append("notes = ?")
             values.append((fields["notes"] or "").strip() or None)

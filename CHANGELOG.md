@@ -2,6 +2,10 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 2 · local candidate
+
+Home gains Gym routing and a selected iPhone destination. Gym and Homework use the Focus-aware outbox. Adds scoped app and telemetry tools, approved conditional calendar changes, check-in cards and Investments render recovery. Requires paired gateway and engine migration, app checkpoints and separate service credentials. [Release and recovery](docs/nova/PHASE_2.md). No deployment.
+
 ## NOVA V2 Phase 1 · local only
 
 - Added device-bound approval decisions, durable jobs, scoped replay, Home status and cancellation. The existing WebRTC, push-to-talk and app routes remain available.

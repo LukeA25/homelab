@@ -38,14 +38,35 @@
     return navigator.serviceWorker.getRegistration(BASE + "/");
   }
 
+  var home = location.hostname === "nova.home.arpa";
+  async function fingerprint(sub) {
+    var digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint));
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function select(sub, method, enrollment) {
+    var res = await fetch("/api/v2/notifications/primary", {
+      method: method, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fingerprint: await fingerprint(sub), proof: enrollment?.proof, expires: enrollment?.expires })
+    });
+    if (!res.ok) throw new Error("Unable to change the selected phone.");
+  }
+
   async function subscribed() {
     if (!supported()) return false;
     var reg = await registration();
     if (!reg) return false;
-    return Boolean(await reg.pushManager.getSubscription());
+    var sub = await reg.pushManager.getSubscription();
+    if (!sub || !home) return Boolean(sub);
+    var res = await fetch("/api/v2/notifications/settings", { cache: "no-store" });
+    if (!res.ok) throw new Error("Unable to verify the selected phone.");
+    return (await res.json()).primary === await fingerprint(sub);
   }
 
   async function enable() {
+    if (home && (!onIphone() || !installed())) {
+      return { ok: false, reason: "Select your phone from the installed NOVA Home app on iPhone." };
+    }
     if (!window.isSecureContext) {
       return {
         ok: false,
@@ -88,6 +109,7 @@
     if (!save.ok) {
       return { ok: false, permission: permission, reason: "Could not save this device." };
     }
+    if (home) await select(sub, "PUT", await save.json());
     return { ok: true, permission: "granted" };
   }
 
@@ -97,6 +119,7 @@
     if (!reg) return { ok: true };
     var sub = await reg.pushManager.getSubscription();
     if (sub) {
+      if (home) await select(sub, "DELETE");
       await fetch(BASE + "/subscribe", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },

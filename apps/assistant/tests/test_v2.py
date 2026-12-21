@@ -1,7 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
-from app import approvals, devices, jobs, main, migrations, v2
+from app import approvals, devices, jobs, main, migrations, v2, registry
 
 
 def test_scoped_snapshot_cancel_and_replay():
@@ -12,7 +12,7 @@ def test_scoped_snapshot_cancel_and_replay():
     with TestClient(main.app) as client:
         assert client.get("/api/v2/jobs").status_code == 401
         assert client.get("/api/v2/readiness", headers=headers).json()["ready"] is False
-        assert len(client.get("/api/v2/capabilities", headers=headers).json()["capabilities"]) == 36
+        assert {c["name"] for c in client.get("/api/v2/capabilities", headers=headers).json()["capabilities"]} == set(registry.load())
         first = client.get("/api/v2/jobs", headers=headers).json()
         item = approvals.create(capability="propose_cursor_edit", args={"prompt": "test"},
             read_back="test", device_id=phone.id, session_id="s", request_id="r", ttl_seconds=600)
@@ -20,6 +20,9 @@ def test_scoped_snapshot_cancel_and_replay():
         assert client.get(path, headers={"X-Assistant-Token": other}).status_code == 404
         assert client.get(path, headers=headers).json()["cancelable"]
         assert client.get("/api/v2/interactions", headers=headers).json()["interactions"][0]["id"] == item["id"]
+        card = "/api/v2/interactions/" + item["id"]
+        assert client.get(card, headers=headers).json()["summary"] == "test"
+        assert client.get(card, headers={"X-Assistant-Token": other}).status_code == 404
         assert client.post(path + "/cancel", headers=headers, json={"revision": 1}).status_code == 422
         headers["Idempotency-Key"] = "unique"
         for _ in range(2):

@@ -10,7 +10,7 @@ import time
 from . import store
 
 MARKER = "nova-release.json"
-VERSION = 1
+VERSION = 2
 SCHEMA = {
     "nova.db": """
 CREATE TABLE IF NOT EXISTS approval_bindings(id TEXT PRIMARY KEY, digest TEXT NOT NULL);
@@ -52,6 +52,18 @@ CREATE TABLE event_signals(source TEXT, occurrence TEXT, observed REAL, received
 """}
 
 
+PUSH_SQL = """CREATE TABLE IF NOT EXISTS push_primary (
+        id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, fingerprint TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reminder_cards(
+ id TEXT PRIMARY KEY, event TEXT UNIQUE NOT NULL, device TEXT NOT NULL, expires REAL NOT NULL,
+ decision TEXT, answered REAL)"""
+
+
+def push_schema(db):
+    for statement in PUSH_SQL.split(";"):
+        db.execute(statement)
+
+
 def checksum(sql):
     return sha256(sql.encode()).hexdigest()
 
@@ -72,7 +84,10 @@ def history(db, sql):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='schema_migrations'").fetchone():
         return False
     records = [tuple(r) for r in db.execute("SELECT version,digest FROM schema_migrations ORDER BY version")]
-    if records != [(VERSION, checksum(sql))]:
+    expected = [(1, checksum(sql))]
+    if sql == SCHEMA["events.db"]:
+        expected.append((2, checksum(PUSH_SQL)))
+    if records != expected:
         raise RuntimeError("Incompatible schema history")
     return True
 
@@ -80,9 +95,11 @@ def history(db, sql):
 def verify(full=True):
     for name, sql in SCHEMA.items():
         with closing(store.connect(name, readonly=True)) as db:
+            if name == "events.db" and [r[1] for r in db.execute("PRAGMA table_info(push_primary)")] != ["id", "device", "fingerprint"]:
+                raise RuntimeError("Invalid push selection schema")
             if not history(db, sql):
                 raise RuntimeError("Migration missing")
-            for statement in sql.split(";"):
+            for statement in (sql + (";" + PUSH_SQL if name == "events.db" else "")).split(";"):
                 if statement.strip().startswith("CREATE TABLE"):
                     table = statement.split("(")[0].split()[-1]
                     if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
@@ -119,6 +136,21 @@ def apply():
     with store.file_lock(marker()):
         if marker().exists():
             state = json.loads(marker().read_text())
+            if state in ({"version": 1, "state": "active"}, {"version": 2, "state": "upgrading"}):
+                # No legacy re-import. Preserve the Phase 1 checksums and active rules.
+                for name, sql in SCHEMA.items():
+                    with closing(store.connect(name, readonly=True)) as db:
+                        rows = [tuple(r) for r in db.execute("SELECT version,digest FROM schema_migrations ORDER BY version")]
+                        if rows != [(1, checksum(sql))]:
+                            history(db, sql)
+                store.atomic_write(marker(), json.dumps({"version": 2, "state": "upgrading"}))
+                with closing(store.connect("events.db")) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    push_schema(db)
+                    db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(2,?,?)", (checksum(PUSH_SQL), time.time()))
+                verify()
+                store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "active"}))
+                return
             if state.get("state") != "migrating":
                 startup()
                 verify()
@@ -149,7 +181,10 @@ def apply():
                 elif name in ("events.db", "conversations.db"):
                     from . import legacy
                     legacy.import_into(name, db)
-                db.execute("INSERT INTO schema_migrations VALUES (?,?,?)", (VERSION, checksum(sql), time.time()))
+                db.execute("INSERT INTO schema_migrations VALUES (?,?,?)", (1, checksum(sql), time.time()))
+                if name == "events.db":
+                    push_schema(db)
+                    db.execute("INSERT INTO schema_migrations VALUES(2,?,?)", (checksum(PUSH_SQL), time.time()))
         verify()
         if state["source"] != source_digest():
             raise RuntimeError("Migration inputs changed. Restore the checkpoint")
@@ -185,7 +220,10 @@ def main():
         from . import legacy
         print(json.dumps(legacy.inventory()))
         for name in SCHEMA:
-            print(name, "current" if (root / name).exists() and migrated(name) else "pending")
+            if name == "events.db" and marker().exists() and json.loads(marker().read_text()).get("version") == 1:
+                print(name, "pending version 2 push selection")
+            else:
+                print(name, "current" if (root / name).exists() and migrated(name) else "pending")
         return
     print(args.command, "verified schema", VERSION)
 

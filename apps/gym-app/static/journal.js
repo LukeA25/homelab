@@ -1,6 +1,6 @@
 import {bodyMap,regionNames} from './body.mjs';
 import {DAY, available, coverage, fit, planMinutes, timing, weekPlan, progression, typicalRest, remainingPlan, adaptivePlan, learnedTiming} from './training.mjs';
-const rules = await (await fetch('/rules.json')).json();
+const rules = await (await fetch('./rules.json')).json();
 const main = document.querySelector('main');
 const status = document.querySelector('#sync');
 // A second tab must not race the first tab's persistent outbox.
@@ -46,9 +46,9 @@ async function sync(){
   syncing=true;
   try {
     while(book.revision<book.events.length){
-      const result=await fetch('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:book.revision,event:book.events[book.revision]})});
+      const result=await fetch('./api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:book.revision,event:book.events[book.revision]})});
       if(result.status===409){
-        const remote=await (await fetch('/api/events')).json();
+        const remote=await (await fetch('./api/events')).json();
         const pending=book.events.slice(book.revision);
         const changed=remote.slice(book.revision);
         const sessions=new Set(pending.map(e=>e.session));
@@ -65,7 +65,7 @@ async function sync(){
       }
       book.revision=(await result.json()).revision;save();
     }
-    const remote=await (await fetch('/api/events')).json();
+    const remote=await (await fetch('./api/events')).json();
     if(book.events.length===book.revision && remote.length>book.revision){
       book={events:remote,revision:remote.length};save();render();
     }
@@ -376,7 +376,7 @@ document.addEventListener('click',event=>{
  const button=event.target.closest('button');if(!button)return;
  if(button.dataset.tab){
    tab=button.dataset.tab;render();
-   if(tab==='Progress')fetch('/api/reviews').then(r=>r.ok?r.json():[]).then(items=>{reports=items;if(tab==='Progress' && !main.querySelector('details[open]'))render()}).catch(()=>{});
+   if(tab==='Progress')fetch('./api/reviews').then(r=>r.ok?r.json():[]).then(items=>{reports=items;if(tab==='Progress' && !main.querySelector('details[open]'))render()}).catch(()=>{});
    return;
  }
  if(button.dataset.adjust){
@@ -472,7 +472,7 @@ document.addEventListener('submit',async event=>{
    if(coachBusy)return;
    coachBusy=true;render();
    try{
-     const response=await fetch('/api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:data.get('question')})});
+     const response=await fetch('./api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:data.get('question')})});
      if(!response.ok)throw Error();
      coachReply=await response.json();
    }catch{coachReply={answer:'Coach unavailable. Check the connection and coach configuration.'}}
@@ -562,7 +562,7 @@ async function liveAdvice(s,explicit){
  localStorage.setItem(key,JSON.stringify({stamp,at:Date.now()}));
  const session={routine:s.routine, remaining:sessionPlan(s),deadline:deadlineOf(s), sets:sets(s).map(({exercise,load,reps,warm})=>({exercise,load,reps,warm}))};
  try{
-   const response=await fetch('/api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:'Explain the current training tradeoff and suggest a session-only option using the supplied plan.',session})});
+   const response=await fetch('./api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:'Explain the current training tradeoff and suggest a session-only option using the supplied plan.',session})});
    if(!response.ok)throw Error();
    const answer=await response.json();
    if(active()?.id===s.id && eventsOf(s).at(-1)?.id===stamp)append('advice',{text:answer.answer});
@@ -571,4 +571,4 @@ async function liveAdvice(s,explicit){
 window.addEventListener('online',sync);
 window.addEventListener('storage',event=>{if(event.key===storage){book=JSON.parse(event.newValue);render()}});
 render();sync();setInterval(tick,1000);setInterval(sync,30000);
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

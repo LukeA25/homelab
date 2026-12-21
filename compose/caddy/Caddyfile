@@ -173,7 +173,8 @@ https://nova.home.arpa {
 	handle /__notify/* {
 		route {
 			forward_auth nova-auth:8000 {
-				uri /verify?app=homework
+				uri /verify?app=home
+				copy_headers X-Nova-Device
 			}
 			reverse_proxy notify:8000
 		}
@@ -184,8 +185,19 @@ https://nova.home.arpa {
 	import nova_section theology theology-app:8000
 	import nova_section guitar guitar-app:8000
 	import nova_section finance finance-app:8000
+	import nova_section gym gym-app:8015
+
+	@notification_settings path /api/v2/notifications/settings /api/v2/notifications/primary
+	handle @notification_settings {
+		reverse_proxy assistant:8000
+	}
 
 	# V2 revalidates Home cookies, origin and job ownership at the gateway.
+	@nova_cards path_regexp nova_cards ^/api/v2/notifications/cards/[a-f0-9]{32}$
+	handle @nova_cards {
+		reverse_proxy assistant:8000
+	}
+
 	@nova_jobs path_regexp nova_jobs ^/api/v2/jobs(/stream|/[a-zA-Z0-9_-]+/cancel)?$
 	handle @nova_jobs {
 		reverse_proxy assistant:8000 {

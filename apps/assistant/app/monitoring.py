@@ -79,3 +79,30 @@ def diagnostics():
     with closing(connect()) as db:
         return {"monitors": [dict(row) for row in db.execute("SELECT * FROM monitors ORDER BY id")],
                 "recent_events": [dict(row) for row in db.execute("SELECT * FROM monitor_events ORDER BY id DESC LIMIT 20")]}
+
+
+async def system_health(args, ctx):
+    import httpx
+    from .config import settings
+
+    async with httpx.AsyncClient(timeout=5) as client:
+        response = await client.get(settings()["dashboard_base_url"] + "/api/system")
+        response.raise_for_status()
+        stats = response.json()
+        services = None
+        try:
+            result = await client.get(settings()["dashboard_base_url"] + "/api/services")
+            result.raise_for_status()
+            services = [{"name": svc["name"], "status": svc["status"]}
+                        for group in result.json()["groups"] for svc in group["services"]]
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            pass
+    age = time.time() - stats["updated_at"]
+    if age > 30 or age < -5:
+        raise ValueError("Dashboard sample is stale")
+    return {"services": services} | {key: stats.get(key) for key in (
+        "cpu_pct", "cpu_cores", "load", "mem_used", "mem_total", "mem_pct",
+        "disk_used", "disk_total", "disk_pct", "uptime_seconds", "updated_at",
+        "cpu_history", "mem_history", "cpu_temperature_c", "network", "disk_free",
+        "swap_used", "swap_total", "pressure",
+    )}

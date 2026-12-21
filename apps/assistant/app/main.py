@@ -62,6 +62,7 @@ class Decision(BaseModel):
 
 
 class LiveOffer(BaseModel):
+    checkin: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     sdp: str = Field(min_length=10, max_length=20000)
 
 
@@ -245,6 +246,12 @@ async def live_start(body: LiveOffer, request: Request, device: Device = Depends
     try:
         # Match Learning Grove's default live voice on NOVA Home.
         if request.url.hostname == "nova.home.arpa":
+            if body.checkin:
+                from .notifications import card
+                current = await asyncio.to_thread(card, body.checkin, device)
+                if current["expired"] or current["decision"]:
+                    raise HTTPException(409, "Check-in closed")
+                return await live.start(device, body.sdp, voice=nova_config.voice(home=True), checkin=current)
             return await live.start(device, body.sdp, voice=nova_config.voice(home=True))
         return await live.start(device, body.sdp)
     except live.LiveError as exc:

@@ -417,6 +417,7 @@ talk.onclick = () => {
   startConversation();
 };
 close.onclick = () => {
+  delete talk.dataset.checkin;
   liveVoice.stop();
   transition("closing");
 };

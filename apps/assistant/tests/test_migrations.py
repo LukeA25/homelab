@@ -155,3 +155,20 @@ def test_migrated_memory_rolls_back_on_failed_rewrite(monkeypatch):
     asyncio.run(engine.run_once())
     assert not observations.recent()
     assert sessions.get(session)["memory_status"] == "pending"
+
+
+def test_upgrade_phase_one_without_reimport():
+    from app import automations
+    from types import SimpleNamespace
+    migrations.apply()
+    key = automations.change_rule(dict(action="add", instruction="Preserve"), SimpleNamespace(user_text="test"))["id"]
+    with store.connect("events.db") as db:
+        db.execute("DROP TABLE push_primary")
+        db.execute("DELETE FROM schema_migrations WHERE version=2")
+    migrations.marker().write_text('{"version":1,"state":"active"}')
+    with pytest.raises(RuntimeError):
+        migrations.startup()
+    migrations.apply()
+    migrations.apply()
+    migrations.verify()
+    assert automations.read()[key]["instruction"] == "Preserve"

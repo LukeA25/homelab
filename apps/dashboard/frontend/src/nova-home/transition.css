@@ -227,3 +227,14 @@ body.nova-home-page {
 .nova-home-page .job-line span { color: var(--amber); margin-left: 4px; }
 .nova-home-page .job-line small, .nova-home-page .job-history > summary { color: var(--muted); }
 .nova-home-page .job-line button { display: block; background: none; border: none; min-height: 44px; padding: 0; color: var(--amber); }
+
+.nova-home-page .nova-checkin {
+  margin: auto; padding: 22px; width: min(360px, 90vw); border-radius: 18px;
+  background: #101923; color: #f1f7ff; border: 1px solid #426077; overflow-wrap: anywhere;
+}
+.nova-home-page .nova-checkin::backdrop { background: rgb(0 5 10 / 75%); }
+.nova-home-page .nova-checkin p { margin: 12px 0; }
+.nova-home-page .nova-checkin button {
+  padding: 10px 14px; min-height: 44px; margin: 4px; border: 1px solid #61809b;
+  background: #1b3044; color: inherit; border-radius: 10px; cursor: pointer;
+}

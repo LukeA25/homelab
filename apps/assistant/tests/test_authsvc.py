@@ -191,3 +191,18 @@ def test_existing_registry_moves_to_auth_dir(nova_env):
     devices.enroll("phone", ["*"])
     assert not old.exists() and (nova_env / "auth" / "devices.db").exists()
     assert [d["id"] for d in devices.list_devices()] == ["phone"]
+
+
+def test_home_cookie_cannot_cross_section_grants(client):
+    from pathlib import Path
+    _, token = devices.enroll("phone", ["app.home", "app.gym"])
+    res, _ = sign_in(client, token, "https://nova.home.arpa/gym/")
+    res, session = follow_callback(client, res.headers["location"])
+    assert session
+    caddy = (Path(__file__).resolve().parents[3] / "compose/caddy/Caddyfile").read_text()
+    for section in ("gym", "finance", "homework", "guitar", "theology", "learning"):
+        assert f"import nova_section {section} " in caddy
+        res = client.get("/verify?app=" + section, headers=app_headers("nova.home.arpa"),
+                         cookies={authsvc.APP_COOKIE: session})
+        assert res.status_code == (200 if section == "gym" else 403)
+    assert "/api/v2/notifications/submit" not in caddy

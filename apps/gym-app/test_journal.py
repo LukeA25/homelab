@@ -31,7 +31,7 @@ class JournalTests(unittest.TestCase):
         from unittest.mock import patch
         import reviews
         cutoff = dt.datetime(2026, 11, 29, 9, 45, tzinfo=reviews.ZONE)
-        with patch.dict("os.environ", {"OPENAI_API_KEY":"", "GYM_NOTIFY_URL":"http://test/api/send","NOTIFY_TOKEN":"fixture"}), patch.object(reviews,"post") as send:
+        with patch.dict("os.environ", {"OPENAI_API_KEY":"", "GYM_OUTBOX_TOKEN":"fixture"}), patch.object(reviews,"post") as send:
             with patch.dict("os.environ", {"GYM_NOTIFY_FIRST_SUNDAY":cutoff.date().isoformat()}):
                 reviews.service_tick(server.DB,cutoff-dt.timedelta(days=6))
                 send.assert_not_called()
@@ -39,7 +39,7 @@ class JournalTests(unittest.TestCase):
             send.assert_not_called()
             with closing(sqlite3.connect(server.DB)) as db, db:
                 self.assertEqual(db.execute("select count(*) from reviews where period='2026-11-29'").fetchone()[0],1)
-            send.side_effect = [reviews.urllib.error.URLError(ConnectionRefusedError()), {"delivered":1}]
+            send.side_effect = [reviews.urllib.error.URLError(ConnectionRefusedError()), {"queued":True}]
             due = cutoff + dt.timedelta(minutes=15)
             with self.assertRaises(OSError):
                 reviews.service_tick(server.DB,due)

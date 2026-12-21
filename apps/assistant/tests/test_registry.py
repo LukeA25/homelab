@@ -12,10 +12,16 @@ def test_every_capability_has_a_handler_and_vice_versa():
     assert caps == set(HANDLERS), f"drift: {caps ^ set(HANDLERS)}"
 
 
-def test_finance_capabilities_are_read_only():
+def test_finance_write_allowlist():
     for cap in registry.load().values():
         if cap.app == "finance" or cap.scope.startswith("finance."):
-            assert cap.effect == "read", cap.name
+            if cap.effect == "write":
+                assert cap.scope == "finance.write"
+                if cap.name in {"finance_add", "finance_edit", "finance_assign"}:
+                    assert cap.policy == "automatic"
+                else:
+                    assert cap.name in {"finance_projection", "finance_rule", "finance_delete"}
+                    assert cap.policy == "approval"
 
 
 def test_no_money_movement_capability_exists():

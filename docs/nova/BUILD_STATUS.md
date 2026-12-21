@@ -112,3 +112,23 @@ Add this wording to Phase 3 acceptance. Test “Do you have access to what we we
 ### Approved production cutover · 2026-12-21 UTC
 
 Luke approved the staged builds, writer pause and checkpoint, migration, paired service start, engine hold release, dashboard, Caddy and runner updates. Host acceptance passed and P1-11 closes the Phase 1 rollout checks for P0-02, P0-06 and P0-08. The [live release record](PHASE_1.md#live-release--2026-12-21-utc) lists image IDs, checkpoint, migration counts and rollback inputs. P1-12 device acceptance passed for the Phase 1 work order. Phase 2 is ready to plan.
+
+## Phase 2 plan · 2026-12-21
+
+Branch nova-v2-phase-2 from 32e4e2b. Keep Phase 1 live during local work.
+
+1. P2-01 Inventory the 36 capabilities and app contracts. P2-02 exercise reminder controls through dispatch and verify runtime separately.
+2. P2-03 Serve Gym inside Home alongside the other five sections. Keep the legacy phone origin until drafts and queued workouts are reconciled.
+3. P2-04 Select one iPhone in Home and centralize Homework and Gym sends. Internships stays separate. P2-05 follow existing SSH Focus reports, hold stale deliveries and add interaction cards.
+4. P2-06 Homework controls and deterministic checks. P2-07 Investments and app-local Finance tools. P2-08 approved single calendar edits, Gym and Guitar. P2-09 TV telemetry.
+5. P2-10 Stage adapters, routing and delivery separately. Require verified offline restores, explicit operations approval and device evidence before exit.
+
+### Phase 2 local candidate
+
+**Source** P2-01 through P2-09 have local changes. The registry grew from 36 to 63 handlers. The four reminder tools existed at baseline. Dispatch now returns reminder bodies and accurate removal feedback. Home adds the missing Gym path, phone selection, Focus status and occurrence-bound intention cards. See [interfaces, upgrade and rollback](PHASE_2.md). Internships remains independent. Homework estimates use PATCH. Finance supports manual entries, assignments, projections and name rules. Calendar changes exclude recurring and invited events. Guitar uses the existing last-practiced field. Gym writes sets and weights against the latest journal revision. No independent wake schedule endpoint was found. Defer scheduling to Phase 5.
+
+**Automated evidence** 138 assistant tests passed, including scope isolation across six sections, dispatcher parity, schema 1 to 2 upgrade and rerun, concurrent release, stale and duplicate decisions, Focus and scoped enrollment, missing sensors and calendar fixtures. The smoke suite passed including its overlapping assistant subset, simulated deploy guard and fixture backup restore. Ten Gym Python tests, Gym training and worker scope checks, one fixture suite each for Homework, Finance and Notify, and isolated production builds of Home, Homework and Finance passed. The old Investments render threw a null quantity toLocaleString error with fixture holdings. The updated render passes loading, empty, failure and incomplete holdings cases via node test-investments.mjs. The original phone failure remains unconfirmed. Fresh Finance imports failed against plaid-python 49.0.0 and 48.2.0. The isolated fixture passed on pinned 38.0.0. No external Plaid, iCloud or push operation was tested.
+
+**Deployment** P2-10 pending. No push, live migration, provisioned secret, container action or Caddy reload. Verify the full retained checkpoint and isolated rehearsal before the release. Test Caddy adaptation and actual routes, verify release IDs, registry availability, journal sync and phone grants. Recheck Finance provider compatibility before enabling real refresh. Network counters cover the dashboard namespace only. Focus release waits for the next engine poll.
+
+**Device evidence** Pending. Test the installed Home app with selected iPhone, laptop access without fan-out, Gym sync and drafts, Homework and Gym taps, Focus hold and single relevant release, expired and completed items, intention cards and voice handoff. Verify spoken gym rule, dated reminder and dated plan creation and cancellation against storage, approved disposable app edits, denied cross-device actions, Investments render, TV health parity, lights, jobs and voice reconnect. Keep the legacy Gym origin until confirmed safe. Phase 2 exit remains open.

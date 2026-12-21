@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import math
 import re
 
 import yaml
@@ -134,6 +135,8 @@ def validate_args(cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
         expected = _TYPES.get(spec.get("type", ""))
         if expected and (not isinstance(value, expected) or (expected is int and isinstance(value, bool))):
             raise ArgumentError(f"{key} must be {spec['type']}")
+        if spec.get("type") == "number" and (isinstance(value, bool) or (isinstance(value, float) and not math.isfinite(value))):
+            raise ArgumentError(f"{key} must be a finite number")
         if "enum" in spec and value not in spec["enum"]:
             raise ArgumentError(f"{key} must be one of {', '.join(map(str, spec['enum']))}")
         if isinstance(value, list):

@@ -7,11 +7,13 @@ page load reads cached data from SQLite for free.
 
 import json
 import os
+import re
+import secrets
 import uuid
 from datetime import date, datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import iterate_in_threadpool
@@ -1471,6 +1473,79 @@ def consultant_apply(body: ConsultantApplyIn, session: Session = Depends(get_db)
 # ---------------------------------------------------------------------------
 # Wire up the API and serve the built React SPA
 # ---------------------------------------------------------------------------
+
+class LedgerRequest(BaseModel):
+    model_config = {"extra": "forbid", "allow_inf_nan": False}
+    transaction_id: Optional[str] = None
+    name: Optional[str] = None
+    amount: Optional[float] = None
+    date: Optional[str] = None
+    subcategory_id: Optional[int] = None
+    month: Optional[str] = None
+    query: Optional[str] = None
+
+
+@api.post("/nova/{operation}")
+def nova_ledger(operation: str, body: LedgerRequest, authorization: str = Header(default=""),
+                session: Session = Depends(get_db)):
+    """Only cached reads and local ledger actions. No provider routes."""
+    token = os.getenv("FINANCE_NOVA_TOKEN")
+    if not token or not secrets.compare_digest(authorization, "Bearer " + token):
+        raise HTTPException(401, "Unauthorized")
+    if operation == "investments":
+        snapshot = investments_data(session)
+        return {key: snapshot[key] for key in ("total_value", "total_gain", "total_cost_basis")} | {
+            "allocation": snapshot["allocation"][:12]}
+    if operation == "budget":
+        return get_budget("overview", session)
+    if operation == "categories":
+        return list_categories(session)
+    if body.month is not None and not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", body.month):
+        raise HTTPException(422, "Invalid month")
+    if operation == "transactions":
+        rows = list_transactions(body.month, session)["transactions"]
+        query = (body.query or "").casefold()
+        matches = [r for r in rows if query in " ".join(
+            r[k] or "" for k in ("name", "merchant_name", "resolved_name")).casefold()]
+        fields = ("id", "date", "name", "amount", "source", "resolved_name", "resolved_subcategory_id")
+        return {"count": len(matches), "transactions": [{k: r[k] for k in fields} for r in matches[:25]]}
+    if body.subcategory_id is not None and not session.get(Subcategory, body.subcategory_id):
+        raise HTTPException(404, "Subcategory not found")
+    if operation in {"assign", "rule", "projection"} and body.subcategory_id is None:
+        raise HTTPException(422, "Missing subcategory")
+    if operation == "assign":
+        return assign_transaction(body.transaction_id, AssignIn(subcategory_id=body.subcategory_id), session)
+    if operation == "rule" and body.name and body.name.strip():
+        return create_rule(RuleIn(match_type="name_contains", match_value=body.name.strip(),
+                                  subcategory_id=body.subcategory_id), session)
+    if operation == "projection" and body.amount is not None and body.amount >= 0:
+        if body.month not in budget.budget_months(budget.get_start_month(session)):
+            raise HTTPException(422, "Outside current budget year")
+        item = ProjectionItem(month=body.month, amount=body.amount, subcategory_id=body.subcategory_id)
+        return put_projections(ProjectionsIn(projections=[item]), session)
+    if operation in {"edit", "delete"}:
+        txn = session.get(Transaction, body.transaction_id)
+        if not txn or txn.source != "manual":
+            raise HTTPException(409, "Only manual entries may be changed")
+        linked = session.exec(select(RepaymentAllocation).where(
+            (RepaymentAllocation.expense_id == txn.id) | (RepaymentAllocation.repayment_id == txn.id))).first()
+        if linked or txn.repayment_for_id:
+            raise HTTPException(409, "Manage linked entries in Finance")
+        if operation == "delete":
+            return delete_transaction(txn.id, session)
+    if operation in {"add", "edit"} and body.amount is not None and body.name and body.name.strip():
+        try:
+            day = date.fromisoformat(body.date or "").isoformat()
+        except ValueError:
+            raise HTTPException(422, "Invalid date")
+        if operation == "add":
+            return create_manual_transaction(ManualTxnIn(name=body.name.strip(), date=day, amount=body.amount,
+                                                        subcategory_id=body.subcategory_id), session)
+        txn.name, txn.date, txn.amount = body.name.strip(), day, body.amount
+        session.commit()
+        return {"id": body.transaction_id}
+    raise HTTPException(422, "Invalid ledger operation")
+
 
 app.include_router(api, prefix="/api")
 

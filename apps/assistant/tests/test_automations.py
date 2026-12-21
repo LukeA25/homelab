@@ -66,3 +66,34 @@ def test_config_preserves_environment_defaults_and_rejects_trusted_keys(monkeypa
     assert "timezone" not in store.path(nova_config.PATH).read_text()
     with pytest.raises(ValueError):
         nova_config.update("openai_api_key", "test", reason="test", evidence=None)
+
+
+@pytest.mark.asyncio
+async def test_real_reminder_dispatch_after_cutover():
+    from uuid import uuid4
+    from app import devices, dispatch, migrations, registry, tools
+
+    migrations.apply()
+    devices.enroll("phone", ["nova.automations"])
+    device = devices.Device("phone", "Phone", ("nova.automations",))
+    names = {t["name"] for t in registry.model_tools(registry.for_device(device))}
+    assert {"list_reminders", "change_reminder", "change_automation", "record_reminder_plan"} <= names
+
+    async def call(name, **args):
+        ctx = tools.CallContext(device, "session", uuid4().hex, "Explicit test")
+        result = await dispatch.call(name, args, ctx)
+        assert result["ok"], result
+        return result["result"]
+
+    due = datetime.now(nova_config.zone()) + timedelta(days=1)
+    rule = await call("change_automation", action="add", instruction="Pack shoes on gym days")
+    assert not rule["scheduled"]
+    await call("record_reminder_plan", date=due.date().isoformat(), plan="Going to the gym")
+    item = await call("change_reminder", action="add", at=due.isoformat(), title="Gym", body="Pack shoes")
+    assert item["status"] == "scheduled"
+    await call("change_reminder", action="edit", id=item["id"], at=due.isoformat(), title="Gym", body="Pack socks")
+    assert (await call("list_reminders"))["reminders"][0]["body"] == "Pack socks"
+    await call("change_reminder", action="remove", id=item["id"])
+    assert not (await call("list_reminders"))["reminders"]
+    removed = await call("change_automation", action="remove", id=rule["id"])
+    assert removed["note"] == "Removed rule."

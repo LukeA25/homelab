@@ -121,6 +121,14 @@ def interactions(device=Depends(principal)):
                  revision=r["revision"], expires_at=r["expires"]) for r in rows if device.allows(r["scope"])]}
 
 
+@router.get("/interactions/{key}", response_model=Interaction)
+def interaction_detail(key: str, device=Depends(principal)):
+    for card in interactions(device)["interactions"]:
+        if card.id == key:
+            return card
+    raise HTTPException(404, "Interaction not found")
+
+
 class Revision(Contract):
     revision: int = Field(gt=0)
 

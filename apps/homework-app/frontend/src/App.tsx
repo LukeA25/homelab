@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, House, Loader2, Plus } from "lucide-react";
 import { AssignmentRow } from "@/components/AssignmentRow";
@@ -33,33 +33,6 @@ export default function App() {
   const [editing, setEditing] = useState<Assignment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  const [subscribed, setSubscribed] = useState(false);
-  const [changingSubscription, setChangingSubscription] = useState(false);
-  useEffect(() => {
-    const refresh = () => { void window.HomelabNotify?.subscribed().then(setSubscribed).catch(() => {}); };
-    refresh();
-    window.addEventListener("load", refresh);
-    return () => window.removeEventListener("load", refresh);
-  }, []);
-
-  async function toggleNotifications() {
-    const notify = window.HomelabNotify;
-    if (!notify) { setError("Notification service unavailable."); return; }
-    setChangingSubscription(true);
-    try {
-      if (subscribed) await notify.disable();
-      else {
-        const result = await notify.enable();
-        if (!result.ok) throw new Error(result.reason || "Could not subscribe.");
-      }
-      setSubscribed(await notify.subscribed());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not change reminders.");
-    } finally {
-      setChangingSubscription(false);
-    }
-  }
 
   const coursesQ = useQuery({ queryKey: ["courses"], queryFn: api.courses, staleTime: Infinity });
   const assignmentsQ = useQuery({
@@ -186,8 +159,7 @@ export default function App() {
           </div>
         </header>
         {!inNova && (
-          <button type="button" className="self-start text-xs underline" onClick={toggleNotifications}
-            disabled={changingSubscription}>{subscribed ? "Disable homework reminders" : "Enable homework reminders"}</button>
+          <a className="self-start text-xs underline" href="https://nova.home.arpa/">Manage reminders in NOVA Home</a>
         )}
 
         {notice ? (

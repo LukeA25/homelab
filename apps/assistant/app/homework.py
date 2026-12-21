@@ -21,6 +21,8 @@ async def list_assignments(limit: int = 8) -> dict[str, Any]:
         "overdue": data.get("overdueCount", 0),
         "assignments": [
             {
+                "id": a.get("id"),
+                "estimateMinutes": a.get("estimateMinutes"),
                 "title": a.get("title"),
                 "course": a.get("courseName") or a.get("courseCode"),
                 "due": a.get("due"),
@@ -58,3 +60,31 @@ async def create_assignment(
                 pass
             raise RuntimeError(str(detail))
         return resp.json()
+
+
+async def get_assignment(args, ctx):
+    async with httpx.AsyncClient(timeout=8) as client:
+        response = await client.get(settings()["homework_base_url"] + "/api/assignments")
+        response.raise_for_status()
+        for item in response.json()["assignments"]:
+            if item["id"] == args["id"]:
+                return item
+    raise ValueError("Assignment not found")
+
+
+async def edit_assignment(args, ctx):
+    changes = {k: v for k, v in args.items() if k != "id"}
+    if not changes:
+        raise ValueError("Specify an assignment change")
+    async with httpx.AsyncClient(timeout=8) as client:
+        response = await client.patch(f"{settings()['homework_base_url']}/api/assignments/{args['id']}", json=changes)
+        response.raise_for_status()
+        return response.json()
+
+
+async def delete_assignment(args, ctx):
+    suffix = "/series" if args["target"] == "entire series" else ""
+    async with httpx.AsyncClient(timeout=8) as client:
+        response = await client.delete(f"{settings()['homework_base_url']}/api/assignments/{args['id']}{suffix}")
+        response.raise_for_status()
+        return {"deleted": args["id"], "target": args["target"]}
