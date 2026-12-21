@@ -97,11 +97,20 @@ def _snapshot(cpu_pct: float) -> dict[str, Any]:
     except (OSError, AttributeError):
         load1 = load5 = load15 = 0.0
     disk = shutil.disk_usage(DISK_PATH)
+    volumes = {"System SSD": {"total": disk.total, "used": disk.used, "free": disk.free}}
+    media_path = os.getenv("MEDIA_DISK_PATH")
+    if media_path:
+        try:
+            media = shutil.disk_usage(media_path)
+            volumes["Media hard drive"] = {"total": media.total, "used": media.used, "free": media.free}
+        except OSError:
+            volumes["Media hard drive"] = None
     return {
         "cpu_pct": cpu_pct,
         "cpu_temperature_c": _temperature(),
         "network": _network(),
         "disk_free": disk.free,
+        "storage_volumes": volumes,
         "swap_used": swap_used,
         "swap_total": swap_total,
         "pressure": {"cpu": cpu_pct >= 90, "memory": mem_pct >= 90,

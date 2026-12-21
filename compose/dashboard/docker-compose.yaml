@@ -10,6 +10,7 @@ services:
       TZ: ${DISPLAY_TZ:-America/Chicago}
       HOMEWORK_DB: /homework/homework.db
       DISK_PATH: /homework
+      MEDIA_DISK_PATH: /media-disk
       DASHBOARD_DATA_DIR: /data
       # App ports are host-only; reach apps by container name on the edge network.
       # These override any older values in .env.
@@ -26,6 +27,12 @@ services:
     volumes:
       - /home/landerson/homework-test/data:/homework:ro
       - /srv/appdata/dashboard:/data
+      - type: bind
+        source: /srv/media/.nova-telemetry
+        target: /media-disk
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - default
       - edge

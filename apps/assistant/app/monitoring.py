@@ -103,6 +103,6 @@ async def system_health(args, ctx):
     return {"services": services} | {key: stats.get(key) for key in (
         "cpu_pct", "cpu_cores", "load", "mem_used", "mem_total", "mem_pct",
         "disk_used", "disk_total", "disk_pct", "uptime_seconds", "updated_at",
-        "cpu_history", "mem_history", "cpu_temperature_c", "network", "disk_free",
+        "cpu_history", "mem_history", "cpu_temperature_c", "network", "disk_free", "storage_volumes",
         "swap_used", "swap_total", "pressure",
     )}

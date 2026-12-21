@@ -174,15 +174,19 @@ def change_reminder(args, ctx):
             # A user edit owns this occurrence from now on.
             db.execute("UPDATE personal_reminders SET rule_id=NULL WHERE id=?", (key,))
         if action != "remove":
-            due = datetime.fromisoformat(args["at"])
             now = datetime.now(nova_config.zone())
+            delay = args.get("delay_minutes")
+            if (delay is None) == ("at" not in args):
+                raise ValueError("Provide exactly one of at and delay_minutes")
+            due = (datetime.fromtimestamp(now.timestamp() + delay * 60, now.tzinfo)
+                   if delay is not None else datetime.fromisoformat(args["at"]))
             if due.utcoffset() is None or not now.timestamp() < due.timestamp() <= now.timestamp() + 366 * 86400:
                 raise ValueError("Choose a future date within one year, with an explicit UTC offset")
             insert(db, key, None, due, clean(args["title"], 100), clean(args["body"], 400))
     audit.state_change(store_name="reminders", reason=action, evidence=ctx.user_text,
                        explicit=True, reminder_id=key)
     return {"ok": True, "id": key, "status": "cancelled" if action == "remove" else "scheduled",
-            **({"at": args["at"]} if action != "remove" else {})}
+            **({"at": due.astimezone(now.tzinfo).isoformat()} if action != "remove" else {})}
 
 
 def insert(db, key, rule_id, due, title, body, mode="reminder"):

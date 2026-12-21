@@ -97,3 +97,13 @@ async def test_real_reminder_dispatch_after_cutover():
     assert not (await call("list_reminders"))["reminders"]
     removed = await call("change_automation", action="remove", id=rule["id"])
     assert removed["note"] == "Removed rule."
+
+
+def test_relative_reminder_uses_server_clock():
+    before = datetime.now(nova_config.zone())
+    args = {"action": "add", "delay_minutes": 2, "title": "Test", "body": "Test"}
+    result = automations.change_reminder(args, CTX)
+    due = datetime.fromisoformat(result["at"])
+    assert before.timestamp() + 120 <= due.timestamp() <= datetime.now(nova_config.zone()).timestamp() + 120
+    with pytest.raises(ValueError, match="exactly one"):
+        automations.change_reminder({**args, "at": result["at"]}, CTX)
