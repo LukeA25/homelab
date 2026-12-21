@@ -81,8 +81,8 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | P1-08 | Show reconnecting job status and cancellation in Home | code verified | Dashboard TypeScript and production build passed. Chromium with intercepted requests passed at 390 and 1440 px. Caddy and physical device pending. |
 | P1-09 | Enforce trusted stack limits and paired builds at execution | code verified | 11 runner tests including stale overrides, manual-only recheck and changed image denial. Simulated deploy guard passed. |
 | P1-10 | Rehearse recovery and enforce scope and release checks | code verified | 123 assistant and 12 runner tests passed. Two applies, restored snapshots, CLI and reverse export verified. Live acceptance blocked. |
-| P1-11 | Paired production cutover and host acceptance | blocked | P0-02 fresh full checkpoint, P0-06 runner drift, P0-08 matched images and operation-specific approvals outstanding. |
-| P1-12 | iPhone reconnect, status, cancellation and scoped light/read | blocked | Requires P1-11 and real observations. No Phase 1 device acceptance. |
+| P1-11 | Paired production cutover and host acceptance | deployed | Live at 9f513d0 on 2026-12-21 UTC. Verified full checkpoint, offline migration, matched images, dashboard, TLS route and runner policy. |
+| P1-12 | iPhone reconnect, status, cancellation and scoped light/read | in progress | Released for testing. Awaiting observations on the deployed version. |
 
 ### Phase 1 evidence · 2026-12-21 UTC
 
@@ -107,4 +107,8 @@ The isolated Python baseline increased from 153 to 177 passing tests. All 10 Nod
 
 After ending a voice conversation and starting another, Luke asked if NOVA could access what they had just discussed. NOVA initially said no. When explicitly asked to check its context, it retrieved the prior discussion. The host inspection during this follow-up still showed the Phase 0 gateway and engine images. Recent summaries completed 12–29 seconds after the sessions ended. The successful lookup shows the conversation was retrievable at that point. It does not establish whether the summary was ready when the second session started or which retrieval path supplied it.
 
-Add this wording to Phase 3 acceptance. Test “Do you have access to what we were just talking about?” both while the prior summary is pending and after it is ready. With an authorized device, NOVA should check available context or history before answering, recall the topic if available, and describe a pending or unavailable result accurately. Keep P1-12 blocked until the deployed Phase 1 job, reconnect and cancellation checks run.
+Add this wording to Phase 3 acceptance. Test “Do you have access to what we were just talking about?” both while the prior summary is pending and after it is ready. With an authorized device, NOVA should check available context or history before answering, recall the topic if available, and describe a pending or unavailable result accurately. The Phase 1 job, reconnect and cancellation checks need their own observations on the deployed release.
+
+### Approved production cutover · 2026-12-21 UTC
+
+Luke approved the staged builds, writer pause and checkpoint, migration, paired service start, engine hold release, dashboard, Caddy and runner updates. Host acceptance passed and P1-11 closes the Phase 1 rollout checks for P0-02, P0-06 and P0-08. The [live release record](PHASE_1.md#live-release--2026-12-21-utc) lists image IDs, checkpoint, migration counts and rollback inputs. P1-12 awaits physical testing before Phase 2 starts.

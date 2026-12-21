@@ -1,6 +1,6 @@
 # NOVA V2 Phase 1 · contracts, migration and recovery
 
-**2026-12-21 UTC · Code verified locally through d5d67ec. Production blocked.** The [Phase 0 manifest](PHASE_0.md#source-and-running-services) is the last observed deployment. The companion preflight guide remains missing. Luke selected the Phase 0 recovery procedure. No main push, deployment, live migration, provider run or physical acceptance occurred during this phase.
+**2026-12-21 UTC · Deployed at 9f513d0. Physical iPhone acceptance pending.** The companion preflight guide remains missing. Luke selected the Phase 0 recovery procedure and approved the staged builds and each live operation. The [Phase 0 manifest](PHASE_0.md#source-and-running-services) records the prior release.
 
 The [build ledger](BUILD_STATUS.md) tracks the decisions and release gates. Source started at 2921d8d on nova-v2-phase-1. Use `git log --oneline 2921d8d..nova-v2-phase-1` for the complete change set. Preserve the branch before any CI sync of this shared deploy checkout.
 
@@ -69,7 +69,7 @@ The rehearsal used read-only SQLite snapshots and private temporary directories.
 | conversations.db | 44 sessions, 357 turns, 342 FTS rows | 25 observations and 25 evidence links, 2 projections, 14 projection revisions including current values. The legacy inventory counted 13 archived files across all kinds including file-owned persona. |
 | events.db | 104 events, 21 notifications, zero reminders and planner runs | Zero live rules. Populated rules, removal, one-off consumption and replay tested on fixtures. |
 
-## Approved maintenance procedure · pending
+## Maintenance procedure
 
 1. Recheck SSH by IP or console, disk space, DNS, authentication, active sessions, outstanding operations, version manifest and rollback image IDs. Reserve a longer window for both domains. Freeze CI sync and concurrent changes during the window. Record exact versions privately. Obtain separate approvals for each protected change, migration and release of delivery. Explain duration, impact, recovery and rollback before each. A gateway restart interrupts active voice. Auth, dashboard or proxy downtime can cut off app access.
 2. Build from one clean reviewed commit with NOVA_REVISION set to the full Git SHA for gateway, engine and any required auth rebuild. Confirm image IDs and baked revision before service changes. Preserve previous images and Compose inputs. Check runner policy separately on the host. The old runner still allows Notify. Never use it or the worker to replace itself.
@@ -97,4 +97,20 @@ python -B -m app.migrations export-legacy --data-dir "$COPY" --output "$NEW_PRIV
 
 **After new writes**, freeze again and retain both generations. Reverse export reconstructs profile, model, revisions, observations and active rules in a new directory. It does not downgrade databases, recover external actions or reproduce every original file. Reconcile newer sessions, revocations, decisions, pending requests, consumed rules, reminders and sent notifications before permitting any prior writer. Prefer a forward fix where rollback would lose data. Do not replay uncertain effects. Source-only rollback can return to 2921d8d in a separate checkout while automatic deploys remain suspended.
 
-**Physical acceptance is blocked pending rollout.** On the enrolled iPhone open Home, start and end a basic conversation, briefly disconnect during memory processing, reconnect and confirm the same job and its final result without invented progress. Verify that a second device cannot see or cancel it. With disposable requests test cancellation, expiry and replay. Confirm authorized room read and a user-approved reversible light action, restore its setting and verify denial on restricted credentials. Check Home, Homework, Gym and voice still open. Record times, job IDs, actual observations and any errors. Prior DNS recovery only established reachability. Full A02, A04, A17 and A24 scenarios retain their later gates.
+**Physical acceptance is ready to run.** On the enrolled iPhone open Home, start and end a basic conversation, briefly disconnect during memory processing, reconnect and confirm the same job and its final result without invented progress. Verify that a second device cannot see or cancel it. With disposable requests test cancellation, expiry and replay. Confirm authorized room read and a user-approved reversible light action, restore its setting and verify denial on restricted credentials. Check Home, Homework, Gym and voice still open. Record times, job IDs, actual observations and any errors. Prior DNS recovery only established reachability. Full A02, A04, A17 and A24 scenarios retain their later gates.
+
+## Live release · 2026-12-21 UTC
+
+| Service | Live image ID prefix | Verification |
+|---|---|---|
+| assistant and nova-engine | ec034bf08aa5 | Revision 9f513d0b99fc83ae9466c0a773ae9397dec773c0, protocol 2 and schema 1. Matched hold and release checks passed. Ready true after release. |
+| dashboard | 6ecb13373a18 | Health and packaged Home job interface present. |
+| Caddy | 4851e54a46b2 | Recreated with the existing image and current Caddyfile. Local TLS passed with the trusted root. Home redirected to sign-in and the V2 jobs route returned the expected typed 401 for an unauthenticated request. |
+| ops-runner | ef4da5e3b62f | Authenticated stack listing verified Notify protected, engine routine, and worker and runner manual. |
+| nova-auth and Notify | 234770a4a95b and c6fae04d3b45 | Existing images retained. Auth passed the direct health and unauthenticated Home checks. |
+
+Verified retained encrypted checkpoint `~/nova-backups/nova-phase1-20261221T220155Z.tar.gpg`. SHA-256 `fa5c9c69536338127c858b0483d1c995ad0d4d0d786743f268b2d84380e6d578`. The older approved backup key was reused. The first attempt failed opening SQLite on the read-only mount after shutdown, and the old services recovered. A second pause copied the offline databases and journals before opening them. Decryption, checksums, copy migration twice, restore, and reverse export passed.
+
+Live verification matched the checkpoint's 8 approvals, 52 sessions, 427 turns, 426 FTS rows, 108 events and 21 notification rows. The checkpoint contains 10 device records. The migration preserved 31 observations with their evidence and produced 18 projection revisions. No active automation rules were present. Populated rule behavior was tested in fixtures. After background work resumed, Notify's queue contained only expired, submitted and superseded records in the observed sample.
+
+Earlier images are tagged under `nova-phase1-previous:<stack>`. The encrypted proxy sidecar retains the old Caddyfile and previous image manifest. The staged images were also tagged with their Compose names so a routine restart or permitted engine Compose change uses the verified image. Physical sign-in, voice, job replay and cancellation still require the iPhone test. Phase 2 stays behind that gate.
