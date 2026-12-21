@@ -34,12 +34,12 @@ def _csv(name: str, default: str) -> set[str]:
 
 
 # Stacks the agent may operate without asking. Everything else is protected by default.
-ROUTINE = _csv(
-    "ROUTINE_STACKS",
-    "finance-app,guitar-app,theology-app,homework-app,learning-app,jellyfin,uptime-kuma,nova-engine",
-)
-ROUTINE.discard("notify")  # Older host overrides may still list this now-protected stack.
-MANUAL_ONLY = _csv("MANUAL_ONLY_STACKS", "ops-runner,agent-worker")
+MAX_ROUTINE = frozenset({
+    "finance-app", "guitar-app", "theology-app", "homework-app", "learning-app",
+    "jellyfin", "uptime-kuma", "nova-engine",
+})
+ROUTINE = MAX_ROUTINE & _csv("ROUTINE_STACKS", ",".join(MAX_ROUTINE))
+MANUAL_ONLY = {"ops-runner", "agent-worker"} | _csv("MANUAL_ONLY_STACKS", "")
 COMMANDS = {
     "up": ["docker", "compose", "up", "-d", "--remove-orphans"],
     "rebuild": ["docker", "compose", "up", "-d", "--build", "--remove-orphans"],
@@ -114,6 +114,28 @@ def _compose(stack: str, args: list[str], timeout: int) -> dict[str, Any]:
     }
 
 
+def _check_operation(stack: str, operation: str) -> None:
+    if _stack_class(stack) == "manual":
+        raise HTTPException(403, "Manual-only stack")
+    if stack in {"nova-engine", "assistant"} and operation == "rebuild":
+        raise HTTPException(409, "Shared code requires a paired release from the host")
+
+
+def _existing_image(stack: str) -> list[str]:
+    def inspect(args):
+        result = _compose(stack, ["docker", *args], 30)
+        value = result["output"].strip()
+        if not result["ok"] or not value or len(value.split()) != 1 or value.startswith("-"):
+            raise HTTPException(409, "Unable to verify current image")
+        return value
+
+    image = inspect(["compose", "config", "--images"])
+    running = inspect(["inspect", "--format", "{{.Image}}", stack])
+    if running != inspect(["image", "inspect", "--format", "{{.Id}}", image]):
+        raise HTTPException(409, "Image changed. Use the paired release procedure")
+    return ["docker", "compose", "up", "-d", "--no-build", "--pull", "never"]
+
+
 def _operate(stack: str, operation: str, **context: Any) -> dict[str, Any]:
     lock = _stack_locks.setdefault(stack, threading.Lock())
     if not lock.acquire(blocking=False):
@@ -121,7 +143,10 @@ def _operate(stack: str, operation: str, **context: Any) -> dict[str, Any]:
     try:
         _audit("op_started", stack=stack, operation=operation, **context)
         try:
-            result = _compose(stack, COMMANDS[operation], OP_TIMEOUT)
+            _check_operation(stack, operation)
+            args = (_existing_image(stack) if operation == "up" and stack in {"nova-engine", "assistant"}
+                    else COMMANDS[operation])
+            result = _compose(stack, args, OP_TIMEOUT)
         except subprocess.TimeoutExpired:
             result = {"ok": False, "exit_code": None, "output": "timed out; outcome unknown"}
         _audit("op_finished", stack=stack, operation=operation, ok=result["ok"], exit_code=result["exit_code"], **context)
@@ -191,6 +216,7 @@ def operate(stack: str, operation: Literal["up", "rebuild", "restart"], body: Op
     if cls == "manual":
         _audit("denied", stack=stack, operation=operation, role=role, reason="manual-only stack")
         raise HTTPException(status_code=403, detail=f"{stack} is manual-only; apply it from the host, not through ops-runner")
+    _check_operation(stack, operation)
     if cls == "routine":
         return {"status": "done", **_operate(stack, operation, role=role, reason=body.reason)}
 
@@ -274,6 +300,7 @@ def execute(request_id: str, body: ExecuteIn, role: str = Depends(gateway_only))
             raise HTTPException(status_code=404, detail="Request not found")
         if req["status"] != "pending":
             raise HTTPException(status_code=409, detail=f"Request is {req['status']}")
+        _check_operation(req["stack"], req["operation"])
         req["status"] = "running"
         req["approval_id"] = body.approval_id
         _save_requests(reqs)

@@ -17,7 +17,8 @@ def ops(tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("OPS_WORKER_TOKEN", "worker-secret")
     monkeypatch.setenv("OPS_GATEWAY_TOKEN", "gateway-secret")
-    monkeypatch.setenv("ROUTINE_STACKS", "guitar-app")
+    monkeypatch.setenv("ROUTINE_STACKS", "assistant,caddy,ops-runner,agent-worker,guitar-app,nova-engine,notify,unknown")
+    monkeypatch.setenv("MANUAL_ONLY_STACKS", "")
     from app import main
 
     main = importlib.reload(main)
@@ -69,14 +70,14 @@ def test_protected_stack_creates_request_and_worker_cannot_execute(ops):
 
 def test_gateway_executes_approved_request_once(ops):
     _, client, ran = ops
-    rid = client.post("/stacks/assistant/rebuild", json={"reason": "deploy"}, headers=WORKER).json()["request_id"]
+    rid = client.post("/stacks/assistant/restart", json={"reason": "deploy"}, headers=WORKER).json()["request_id"]
     r = client.post(f"/requests/{rid}/execute", json={"approval_id": "a1"}, headers=GATEWAY)
     assert r.status_code == 202
     for _ in range(50):
         if client.get(f"/requests/{rid}", headers=GATEWAY).json()["status"] == "done":
             break
         time.sleep(0.02)
-    assert ran == [("assistant", ["docker", "compose", "up", "-d", "--build", "--remove-orphans"])]
+    assert ran == [("assistant", ["docker", "compose", "restart"])]
     assert client.post(f"/requests/{rid}/execute", json={"approval_id": "a1"}, headers=GATEWAY).status_code == 409
 
 
@@ -114,3 +115,34 @@ def test_interrupted_request_is_unknown_and_cannot_replay(ops):
     assert client.get(f"/requests/{rid}", headers=WORKER).json()["status"] == "unknown"
     assert client.post(f"/requests/{rid}/execute", json={"approval_id": "a"}, headers=GATEWAY).status_code == 409
     assert ran == []
+
+
+def test_stale_permissions_and_paired_release(ops, monkeypatch):
+    main, client, ran = ops
+    for stack in ("nova-engine", "notify", "unknown"):
+        path = main.COMPOSE_DIR / stack
+        path.mkdir()
+        (path / "docker-compose.yaml").touch()
+    assert main.stacks()["notify"] == main.stacks()["unknown"] == "protected"
+    for stack in ("nova-engine", "assistant"):
+        assert client.post(f"/stacks/{stack}/rebuild", headers=WORKER, json={"reason":"test"}).status_code == 409
+    assert not ran
+
+    replies = iter(["engine", "old", "new", "engine", "old", "old", ""])
+    def fake(stack, args, timeout):
+        ran.append(args)
+        return {"ok": True, "output": next(replies), "exit_code": 0}
+    monkeypatch.setattr(main, "_compose", fake)
+    def up():
+        return client.post("/stacks/nova-engine/up", headers=WORKER, json={"reason":"test"})
+    assert up().status_code == 409 and len(ran) == 3
+    assert up().json()["ok"]
+    assert ran[-1] == ["docker", "compose", "up", "-d", "--no-build", "--pull", "never"]
+
+
+def test_policy_rechecked_before_execution(ops, monkeypatch):
+    main, client, ran = ops
+    rid = client.post("/stacks/caddy/restart", headers=WORKER, json={"reason":"test"}).json()["request_id"]
+    monkeypatch.setattr(main, "MANUAL_ONLY", {"caddy"})
+    assert client.post(f"/requests/{rid}/execute", headers=GATEWAY, json={"approval_id":"a"}).status_code == 403
+    assert not ran

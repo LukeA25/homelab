@@ -79,3 +79,4 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | P1-06 | Migrate personal evidence and automation rules behind cutover marker | code verified | 14 targeted tests passed including real-shaped fixtures, revision conflict and consumed one-off replay. |
 | P1-07 | Expose authenticated job streams, interactions and readiness | code verified | 113 assistant tests passed. Includes replay, origin, revoked device and duplicate cancellation checks. |
 | P1-08 | Show reconnecting job status and cancellation in Home | code verified | Dashboard TypeScript and production build passed. Chromium with intercepted requests passed at 390 and 1440 px. Caddy and physical device pending. |
+| P1-09 | Enforce trusted stack limits and paired builds at execution | code verified | 11 runner tests including stale overrides, manual-only recheck and changed image denial. Simulated deploy guard passed. |
