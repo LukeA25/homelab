@@ -102,3 +102,9 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | §8 Phase 1, A24 · P1-10 | d5d67ec | scripts/rehearse-nova.py, nova-backup.py, paired release and scope tests, updated smoke suite | Temporary copy only |
 
 The isolated Python baseline increased from 153 to 177 passing tests. All 10 Node tests, six frontend builds, Home and Gym browser checks passed. The 68 assistant smoke tests overlap the full suite. Caddy adaptation excluded private includes. No external provider behavior, image rebuild, authenticated production flow, HA effect, actual iPhone reconnect or rollback of post-cutover live writes was tested. No push or Phase 2 work.
+
+### Follow-up iPhone observation · Phase 3 continuity (A02)
+
+After ending a voice conversation and starting another, Luke asked if NOVA could access what they had just discussed. NOVA initially said no. When explicitly asked to check its context, it retrieved the prior discussion. The host inspection during this follow-up still showed the Phase 0 gateway and engine images. Recent summaries completed 12–29 seconds after the sessions ended. The successful lookup shows the conversation was retrievable at that point. It does not establish whether the summary was ready when the second session started or which retrieval path supplied it.
+
+Add this wording to Phase 3 acceptance. Test “Do you have access to what we were just talking about?” both while the prior summary is pending and after it is ready. With an authorized device, NOVA should check available context or history before answering, recall the topic if available, and describe a pending or unavailable result accurately. Keep P1-12 blocked until the deployed Phase 1 job, reconnect and cancellation checks run.
