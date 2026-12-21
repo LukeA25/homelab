@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Any
 
-from . import approvals, bootstrap, dispatch, memory, openai_client, registry, sessions
+from . import providers, approvals, bootstrap, dispatch, memory, openai_client, registry, sessions
 from .devices import Device
 from .tools import CallContext, parse_tool_args
 
@@ -102,7 +102,7 @@ async def _tool_loop(
     available = {t["name"] for t in tools}
 
     async def respond() -> Any:
-        return await openai_client.respond(instructions=instructions, input_list=input_list, tools=tools)
+        return await providers.current.reasoning(instructions=instructions, input_list=input_list, tools=tools)
 
     response = await respond()
     for _ in range(4):
@@ -202,23 +202,23 @@ async def run_turn(
             await on_status({"type": "status", "phase": phase, **extra})
 
     await status("transcribing")
-    transcript = (await openai_client.transcribe(audio, filename=filename) or "").strip()
+    transcript = (await providers.current.transcription(audio, filename=filename) or "").strip()
     await status("heard", transcript=transcript)
 
     if len(transcript) < 2:
         # Statement only — never a question, so the UI won't auto-open the mic.
         reply = "I didn't catch that."
-        return _result(started, "", reply, [], None, session_id, await openai_client.synthesize(reply))
+        return _result(started, "", reply, [], None, session_id, await providers.current.speech(reply))
 
     await status("thinking")
     reply, actions, proposal = await _turn(
         transcript, device=device, session_id=session_id, request_id=request_id, on_status=on_status
     )
     await status("speaking", reply=reply)
-    return _result(started, transcript, reply, actions, proposal, session_id, await openai_client.synthesize(reply))
+    return _result(started, transcript, reply, actions, proposal, session_id, await providers.current.speech(reply))
 
 
 async def run_text_turn(text: str, *, device: Device, request_id: str, session_id: str | None = None) -> dict[str, Any]:
     started = time.monotonic()
     reply, actions, proposal = await _turn(text, device=device, session_id=session_id, request_id=request_id)
-    return _result(started, text, reply, actions, proposal, session_id, await openai_client.synthesize(reply))
+    return _result(started, text, reply, actions, proposal, session_id, await providers.current.speech(reply))

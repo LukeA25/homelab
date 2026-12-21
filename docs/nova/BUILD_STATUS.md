@@ -72,3 +72,4 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | ID | Milestone | State | Local evidence |
 |---|---|---|---|
 | P1-01 | Hold shared engine releases | code verified | 102 assistant tests and simulated deploy matrix passed. |
+| P1-02 | Define scoped contracts and injectable voice providers | code verified | 13 contract, pipeline and live tests passed. Embedding disabled. |

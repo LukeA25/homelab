@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from . import approvals, audit, bootstrap, dispatch, nova_config, registry, reqctx, sessions
+from . import providers, approvals, audit, bootstrap, dispatch, nova_config, registry, reqctx, sessions
 from .config import settings
 from .devices import Device
 from .tools import CallContext, parse_tool_args
@@ -340,7 +340,7 @@ async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[s
         "transport": {"type": "webrtc", "sdp": sdp},
     }
     try:
-        created = await _create_remote(payload)
+        created = await providers.current.realtime(payload)
     except LiveError:
         sessions.end(conv_id, "create_failed")
         raise
