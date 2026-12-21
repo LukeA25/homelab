@@ -16,7 +16,7 @@ For NOVA V2, follow [the specification](NOVA_V2_ARCHITECTURE_AND_IMPLEMENTATION.
 
 ## Protecting Nova's running voice path
 
-The protection is about **runtime impact**, not about which files you touch. You may read and edit any file a task needs. You must **ask the user first** before any action that could interrupt or destabilize Nova's running voice/control path.
+The protection is about **runtime impact**, not about which files you touch. You may read and edit any file a task needs. During authorized NOVA V2 phase implementation and deployment, the user's instruction to implement or deploy the phase authorizes the necessary operations on the voice and control path. Inform the user of expected interruptions, retain and verify a recovery checkpoint, and verify service health after changes. Outside authorized V2 phase work, ask first before actions that could interrupt or destabilize the running voice or control path.
 
 > Only the gateway may change persona or profile on explicit instruction. Persona remains a file. Before the approved V2 cutover the profile is also in `/srv/appdata/nova/context/`. After cutover the profile, user model and observations are in conversations.db and rules are in events.db. Treat these databases, nova.db and nova-release.json as live state requiring approval. Never edit retired files to update active state. See [Phase 1 recovery](docs/nova/PHASE_1.md).
 
@@ -40,14 +40,14 @@ The protection is about **runtime impact**, not about which files you touch. You
 
 Services Nova calls as tools (Home Assistant, `homework-app`, `finance-app`) are not on the voice path: if they stop, a tool fails but voice keeps working. Notify is protected for Phase 4 delivery.
 
-### Operations that require explicit approval
+### Protected operations and phase authorization
 
 - Stopping, restarting, rebuilding, recreating, or redeploying any component in the table above.
 - Editing files listed under "edits with immediate live effect".
 - Changing Docker networks, port bindings, Tailscale configuration, or DNS records that those components use.
 - Operating any stack not in the routine list below (including `homeassistant` and `portainer`, which is part of the recovery path).
 
-When asking, state: what you will do, the anticipated impact (what goes down and for how long), the recovery path, how you will verify success, and how to roll back. Approval covers that one operation only.
+For authorized NOVA V2 phase implementation and deployment, phase authorization covers the necessary protected operations and recovery actions throughout the remaining phases. Explain anticipated impact and progress, preserve a verified recovery path, and test the result. Outside that work, obtain explicit approval before each protected operation and explain impact, recovery, verification and rollback. Technical approval controls remain in force and must not be bypassed.
 
 **Routine stacks** may be started, restarted or rebuilt when a task needs it: `finance-app`, `guitar-app`, `theology-app`, `homework-app`, `learning-app`, `jellyfin`, `uptime-kuma`, `nova-engine`. The engine image exception above applies. Keep this ceiling in sync with `MAX_ROUTINE` in `apps/ops-runner` and the deploy script. Environment overrides may narrow it.
 
