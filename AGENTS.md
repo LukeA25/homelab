@@ -57,7 +57,7 @@ Inside `agent-worker` there is no Docker access. Use `homelab-ops` (`stacks`, `p
 
 ### Deploys
 
-`scripts/deploy.sh` (run by CI on push to `main`) allows only the eight routine stacks above. Keep its allowlist and `apps/ops-runner` aligned and run `bash scripts/nova-smoke.sh` after changes. Other matched stacks require separate manual action after approval. Check [source and live differences](docs/nova/PHASE_0.md) first. The deployed runner still treats Notify as routine. Never rely on that classification.
+`scripts/deploy.sh` (run by CI on push to `main`) allows only the eight routine stacks above. Keep its allowlist and `apps/ops-runner` aligned and run `bash scripts/nova-smoke.sh` after changes. Shared assistant changes hold the engine for paired release. Engine-only Compose changes must reuse the running image. Other matched stacks require separate manual action after approval. Check [source and live differences](docs/nova/PHASE_0.md) first. The deployed runner still treats Notify as routine. Never rely on that classification.
 
 ### Recovery path independent of Nova
 

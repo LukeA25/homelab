@@ -40,7 +40,7 @@ declare -A TRIGGERS=(
 ROUTINE=(finance-app guitar-app theology-app homework-app learning-app jellyfin uptime-kuma nova-engine)
 
 # Built from source rather than pulled.
-BUILT=(finance-app guitar-app theology-app homework-app learning-app nova-engine)
+BUILT=(finance-app guitar-app theology-app homework-app learning-app)
 
 contains() {
   local needle="$1"; shift
@@ -57,11 +57,13 @@ matches_stack() {
   return 1
 }
 
+hold_engine=false
 declare -a TO_DEPLOY=()
 declare -a SKIPPED=()
 
 if [[ "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
   echo "Initial push or unknown base commit — deploying all automatic stacks."
+  hold_engine=true
   CANDIDATES=("${!TRIGGERS[@]}")
 else
   changes="$(git diff --name-only "$BEFORE" "$AFTER")"
@@ -71,6 +73,9 @@ else
   fi
   mapfile -t CHANGED <<< "$changes"
 
+  for file in "${CHANGED[@]}"; do
+    [[ "$file" == apps/assistant/* ]] && hold_engine=true
+  done
   CANDIDATES=()
   for stack in "${!TRIGGERS[@]}"; do
     for file in "${CHANGED[@]}"; do
@@ -83,7 +88,10 @@ else
 fi
 
 for stack in "${CANDIDATES[@]}"; do
-  if contains "$stack" "${ROUTINE[@]}"; then
+  if [[ "$stack" == nova-engine && "$hold_engine" == true ]]; then
+    echo "Holding shared engine code for paired gateway release."
+    SKIPPED+=("$stack")
+  elif contains "$stack" "${ROUTINE[@]}"; then
     TO_DEPLOY+=("$stack")
   else
     SKIPPED+=("$stack")
@@ -97,7 +105,14 @@ deploy_stack() {
   echo "==> Deploying $stack ($dir)"
   cd "$REPO_ROOT/$dir"
 
-  if contains "$stack" "${BUILT[@]}"; then
+  if [[ "$stack" == nova-engine ]]; then
+    local image running tagged
+    image=$(docker compose config --images)
+    running=$(docker inspect --format '{{.Image}}' nova-engine)
+    tagged=$(docker image inspect --format '{{.Id}}' "$image")
+    [[ -n "$running" && "$running" == "$tagged" ]] || return 1
+    docker compose up -d --no-build --pull never
+  elif contains "$stack" "${BUILT[@]}"; then
     docker compose up -d --build --remove-orphans
   else
     docker compose pull --quiet 2>/dev/null || true

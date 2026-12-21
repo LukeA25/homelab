@@ -16,6 +16,11 @@ printf '%s\n' "$DIFF"
 STUB
 cat > "$scratch/bin/docker" <<'STUB'
 #!/bin/bash
+case "$*" in
+  "compose config --images") echo nova-engine ;;
+  inspect*|"image inspect"*) echo image-id ;;
+  *) if [[ "$PWD" == */nova-engine && "$*" != "compose up -d --no-build --pull never" ]]; then exit 2; fi ;;
+esac
 printf '%s\n' "${PWD##*/}" >> "$RECORD"
 STUB
 chmod +x "$scratch/bin/"*
@@ -31,7 +36,9 @@ check_deploy() {
 }
 
 check_deploy base '' $'apps/agent-worker/app/jobs.py\ncompose/portainer/docker-compose.yaml\ncompose/homeassistant/docker-compose.yaml\napps/notify/app/main.py\ncompose/assistant/.env\ncompose/caddy/Caddyfile\napps/dashboard/app/serve.py\ncompose/pihole/config/file\ncompose/nova-auth/file\napps/ops-runner/app/main.py'
-check_deploy base $'nova-engine\n' 'apps/assistant/app/tools.py'
+check_deploy base '' 'apps/assistant/app/tools.py'
+check_deploy base '' $'apps/assistant/app/tools.py\ncompose/nova-engine/docker-compose.yaml'
+check_deploy base $'nova-engine\n' 'compose/nova-engine/docker-compose.yaml'
 check_deploy base '' 'apps/gym-app/server.py'
 check_deploy base $'finance-app\n' $'apps/finance-app/app/main.py\ncompose/notify/file'
 : > "$RECORD"
@@ -41,5 +48,5 @@ if PATH="$scratch/bin:$PATH" bash "$scratch/scripts/deploy.sh" missing head; the
 fi
 [[ ! -s "$RECORD" ]] || { echo 'Missing base triggered a deploy' >&2; exit 1; }
 check_deploy 0000000000000000000000000000000000000000 \
-  $'finance-app\nguitar-app\ntheology-app\nhomework-app\nlearning-app\njellyfin\nuptime-kuma\nnova-engine\n' ''
+  $'finance-app\nguitar-app\ntheology-app\nhomework-app\nlearning-app\njellyfin\nuptime-kuma\n' ''
 echo 'Deploy guard passed (simulated Docker only).'

@@ -62,3 +62,13 @@ Each row tracks a distinct gate. All automated evidence here is local. Existing 
 - Re-ran Bash syntax checks and `bash scripts/nova-smoke.sh` including the deploy guard, backup fixture and 48 assistant tests. Full reruns using the [baseline commands](PHASE_0.md#repeatable-baseline) passed all 102 assistant and 9 ops-runner tests. The 48 smoke tests overlap the full suite. Existing deprecation warnings remain. No frontend or application code changed during closeout.
 
 Phase 1 and subsequent phases are **not started**.
+
+## Phase 1 plan · local development from 2921d8d
+
+Work on nova-v2-phase-1. In sequence, guard paired releases, add typed contracts, harden approvals, introduce migrations, connect durable jobs, migrate memory and rules, expose scoped APIs, integrate Home, align the runner and rehearse recovery. Record commits by P1 ID with `git log --oneline --grep='^P1-'`. No deployment or production migration authorized.
+
+ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db for memory beside evidence, events.db for rules beside reminders. Accept bounded SQLite contention to avoid distributed writes. Keep explicit persona and allowlisted settings as files. Move memory and rules together only under separately approved maintenance. Bind jobs and decisions to the originating device. Add a small Home status view and hold shared-source engine releases. Use Phase 0 recovery notes in place of the unavailable preflight guide.
+
+| ID | Milestone | State | Local evidence |
+|---|---|---|---|
+| P1-01 | Hold shared engine releases | code verified | 102 assistant tests and simulated deploy matrix passed. |
