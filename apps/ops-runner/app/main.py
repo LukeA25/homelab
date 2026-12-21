@@ -80,6 +80,8 @@ def gateway_only(authorization: str | None = Header(default=None)) -> str:
 
 def _audit(kind: str, **fields: Any) -> None:
     DATA.mkdir(parents=True, exist_ok=True)
+    # Free-form requests can contain personal data. Keep them in the request store.
+    fields.pop("reason", None)
     record = {"ts": datetime.now(timezone.utc).isoformat(), "kind": kind, **fields}
     with _lock, open(DATA / "ops.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, default=str) + "\n")

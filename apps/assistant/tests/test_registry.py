@@ -55,3 +55,18 @@ def test_argument_validation():
 def test_summary_marks_approval_capabilities():
     text = registry.summary(registry.for_device(Device("p", "p", ("*",))))
     assert "propose_cursor_edit" in text and "needs the user's yes" in text
+
+
+def test_scope_schema_and_unabridged_approval():
+    from dataclasses import replace
+    cap = registry.get("note_observation")
+    with pytest.raises(ValueError):
+        registry._check(replace(cap, scope="*"))
+    for topics in (["x"] * 9, [1], ["a" * 41]):
+        with pytest.raises(registry.ArgumentError):
+            registry.validate_args(cap, {"text": "x", "kind": "statement", "topics": topics})
+    prompt = "x" * 800 + " reviewed ending"
+    assert registry.read_back(registry.get("propose_cursor_edit"), {"prompt": prompt}).endswith(prompt)
+    with pytest.raises(registry.ArgumentError):
+        registry.validate_args(registry.get("approve_ops_request"),
+                               {"request_id": "../invalid", "stack": "notify", "operation": "restart"})

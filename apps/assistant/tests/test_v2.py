@@ -43,3 +43,58 @@ def test_scoped_snapshot_cancel_and_replay():
 
         asyncio.run(check_stream())
         assert jobs.replay(phone, 999) is None
+
+
+def test_readiness_hold_and_version_gates(monkeypatch):
+    from app import engine
+    migrations.apply()
+    monkeypatch.setenv("NOVA_ENGINE_HOLD", "1")
+    monkeypatch.setenv("NOVA_REVISION", "abc123")
+    async def held(name):
+        assert name == "engine-held"
+        jobs.beat(name)
+    monkeypatch.setattr(jobs, "heartbeat", held)
+    asyncio.run(engine.main())
+    assert v2.readiness()["held"] and v2.readiness()["compatible"] and not v2.readiness()["ready"]
+    import pytest
+    with pytest.raises(RuntimeError):
+        jobs.require_gateway_pair()
+    jobs.beat("gateway")
+    jobs.require_gateway_pair()
+    jobs.beat("engine")
+    assert v2.readiness()["ready"]
+    monkeypatch.setenv("NOVA_REVISION", "different")
+    with pytest.raises(RuntimeError):
+        jobs.require_gateway_pair()
+    assert not v2.readiness()["ready"]
+    jobs.beat("engine")
+    with jobs.transaction() as db:
+        db.execute("UPDATE service_heartbeats SET updated=0")
+    assert not v2.readiness()["ready"]
+
+
+def test_direct_home_key_and_scoped_signals(monkeypatch):
+    from app import ha, store
+    from datetime import datetime, timezone
+    migrations.apply()
+    _, token = devices.enroll("phone", ["home.lights", "events.location"])
+    calls = []
+    async def lights(room, body):
+        calls.append(room)
+        return {"ok": True}
+    monkeypatch.setattr(ha, "set_room", lights)
+    headers = {"X-Assistant-Token": token, "Idempotency-Key": "light"}
+    with TestClient(main.app) as client:
+        for _ in range(2):
+            assert client.post("/api/rooms/bedroom", headers=headers, json={"on": True}).json()["ok"]
+        assert calls == ["bedroom"]
+        assert client.post("/api/rooms/bedroom", headers=headers, json={"on": False}).status_code == 409
+        assert client.post("/api/scenes/day", headers=headers).status_code == 403
+        body = {"place": "home", "observed_at": datetime.now(timezone.utc).isoformat(), "transition": "arrive"}
+        for _ in range(2):
+            assert client.post("/api/events/location", headers=headers, json=body).status_code == 200
+        with store.connect("events.db") as db:
+            assert db.execute("SELECT count(*) FROM event_signals").fetchone()[0] == 1
+        res = client.post("/api/v2/jobs/missing/cancel", headers=headers, json={"revision": "private-data"})
+        assert res.status_code == 422 and "private-data" not in res.text
+        assert res.json()["request_id"] == res.headers["X-Request-Id"]

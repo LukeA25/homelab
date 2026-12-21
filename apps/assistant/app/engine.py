@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import signal
 from datetime import datetime
 from typing import Any
@@ -19,7 +20,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from . import automation_planner, automations, calendar_events, calendar_service, context_files, event_engine, monitoring, notifications, observations, sessions
-from . import nova_config
+from . import audit, nova_config
 from .config import settings
 
 log = logging.getLogger("nova.engine")
@@ -96,12 +97,12 @@ def build_input(job: dict[str, Any]) -> str:
 async def call_model(text: str) -> dict[str, Any]:
     cfg = settings()
     client = AsyncOpenAI(api_key=cfg["openai_api_key"])
-    resp = await client.responses.create(
+    resp = await audit.measured("memory", cfg["background_model"], client.responses.create(
         model=cfg["background_model"],
         instructions=INSTRUCTIONS,
         input=text,
         text={"format": {"type": "json_schema", "name": "memory_pass", "schema": SCHEMA, "strict": True}},
-    )
+    ))
     return json.loads(resp.output_text)
 
 
@@ -150,6 +151,12 @@ async def process(job: dict[str, Any]) -> None:
         else:
             outcome = apply(job, result)
         log.info("memory pass %s: %d observations", job["id"], outcome["observations"])
+        if versions is not None:
+            try:
+                audit.operation("memory_pass", conversation=job["id"], ok=True,
+                                revision=(outcome["user_model"] or {}).get("revision"))
+            except OSError:
+                log.warning("Memory audit unavailable")
     except Exception as exc:
         status = sessions.fail_memory(job["id"], str(exc))
         log.warning("memory pass %s failed (%s): %s", job["id"], status, type(exc).__name__)
@@ -168,6 +175,16 @@ async def main() -> None:
     from . import migrations
     migrations.startup()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    if os.getenv("NOVA_ENGINE_HOLD") == "1":
+        from . import jobs
+        if not migrations.active():
+            raise RuntimeError("Engine hold requires a verified migration")
+        log.warning("Maintenance hold active. No background work will run")
+        await jobs.heartbeat("engine-held")
+        return
+    if migrations.active():
+        from . import jobs
+        jobs.require_gateway_pair()
     if not settings()["openai_api_key"]:
         log.error("OPENAI_API_KEY is not configured; memory passes will fail and be retried")
     context_files.ensure_seeded()

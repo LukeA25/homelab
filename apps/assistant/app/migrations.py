@@ -22,6 +22,8 @@ CREATE TABLE jobs(id TEXT PRIMARY KEY, device TEXT NOT NULL, scope TEXT NOT NULL
 CREATE INDEX job_owner ON jobs(device, updated);
 CREATE TABLE job_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT REFERENCES jobs(id),
  device TEXT NOT NULL, scope TEXT NOT NULL, snapshot TEXT NOT NULL);
+CREATE TABLE job_history(job_id TEXT REFERENCES jobs(id), revision INTEGER, status TEXT NOT NULL,
+ updated REAL NOT NULL, attempt INTEGER, PRIMARY KEY(job_id,revision));
 CREATE TABLE interactions(id TEXT PRIMARY KEY, job_id TEXT REFERENCES jobs(id), expires REAL NOT NULL);
 CREATE TABLE request_receipts(device TEXT, key TEXT, digest TEXT NOT NULL, response TEXT,
  created REAL NOT NULL, PRIMARY KEY(device,key));
@@ -102,14 +104,31 @@ def migrated(name):
         return history(db, SCHEMA[name])
 
 
+def source_digest():
+    from . import context_files, observations, automations
+    root = store.data_dir()
+    paths = [root / context_files.FILES[kind]["path"] for kind in ("profile", "user_model")]
+    paths += [root / observations.PATH, root / automations.PATH]
+    paths += sorted(root.glob("history/context-versions/*/*.md"))
+    return checksum(json.dumps([(str(p.relative_to(root)), sha256(p.read_bytes()).hexdigest()
+                                 if p.exists() else None) for p in paths]))
+
+
 def apply():
     from . import approvals, sessions, automations
     with store.file_lock(marker()):
-        if marker().exists() and json.loads(marker().read_text()) != {"version": VERSION, "state": "migrating"}:
+        if marker().exists():
+            state = json.loads(marker().read_text())
+            if state.get("state") != "migrating":
+                startup()
+                verify()
+                return
+            if state != {"version": VERSION, "state": "migrating", "source": source_digest()}:
+                raise RuntimeError("Migration inputs changed. Restore the checkpoint")
+        else:
             startup()
-            verify()
-            return
-        store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "migrating"}))
+            state = {"version": VERSION, "state": "migrating", "source": source_digest()}
+            store.atomic_write(marker(), json.dumps(state))
         # Reuse v1 bootstrap SQL, including on an empty data directory.
         approvals._conn().close()
         sessions._conn().close()
@@ -132,6 +151,8 @@ def apply():
                     legacy.import_into(name, db)
                 db.execute("INSERT INTO schema_migrations VALUES (?,?,?)", (VERSION, checksum(sql), time.time()))
         verify()
+        if state["source"] != source_digest():
+            raise RuntimeError("Migration inputs changed. Restore the checkpoint")
         store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "active"}))
 
 
@@ -157,6 +178,7 @@ def main():
         from . import legacy
         if not args.output or args.output.resolve().is_relative_to(root):
             parser.error("use a new output outside the source")
+        startup()
         verify()
         legacy.export(args.output.resolve())
     else:

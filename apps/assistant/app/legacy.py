@@ -29,6 +29,12 @@ def records():
 
 def inventory():
     root = store.data_dir()
+    if migrations.active():
+        with closing(store.connect("conversations.db", readonly=True)) as memory, closing(
+                store.connect("events.db", readonly=True)) as events:
+            return {"observations": memory.execute("SELECT count(*) FROM memories").fetchone()[0],
+                    "rules": len(automations.load(events)),
+                    "versions": memory.execute("SELECT count(*) FROM projection_revisions").fetchone()[0]}
     return {"observations": sum(1 for _ in records()), "rules": len(automations.read_file()),
             "versions": len(list(root.glob("history/context-versions/*/*.md")))}
 

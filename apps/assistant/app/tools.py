@@ -49,11 +49,11 @@ async def _cursor_status(args: dict[str, Any], ctx: CallContext) -> Any:
     pending = [
         {"id": a["id"], "prompt": a["args"].get("prompt")}
         for a in approvals.recent("propose_cursor_edit", limit=10)
-        if a["device_id"] == ctx.device.id and a["status"] == "pending"
+        if ctx.device.allows("worker.change") and a["device_id"] == ctx.device.id and a["status"] == "pending"
     ]
     try:
         health = await worker_client.health()
-        jobs = await worker_client.list_jobs(limit=5)
+        recent = await worker_client.list_jobs(limit=5)
     except Exception as exc:
         return {"worker_reachable": False, "error": str(exc), "pending_approvals": pending}
     return {
@@ -61,7 +61,7 @@ async def _cursor_status(args: dict[str, Any], ctx: CallContext) -> Any:
         "cursor_configured": health.get("cursor_configured"),
         "recent_jobs": [
             {"id": j["id"], "kind": j["kind"], "status": j["status"], "prompt": (j.get("prompt") or "")[:160]}
-            for j in jobs if (owner := approvals.get(j["id"])) and owner["device_id"] == ctx.device.id
+            for j in recent if _owns_worker_job(ctx.device, j["id"])
         ],
         "pending_approvals": pending,
         "note": "Change requests run only after the user says yes or taps Confirm.",
@@ -106,12 +106,19 @@ async def _ops_status(args, ctx):
     return {key: req.get(key) for key in ("id", "stack", "operation", "status", "expires_at")}
 
 
+def _owns_worker_job(device, key):
+    if jobs.owns(device, key):
+        return True
+    owner = approvals.get(key)
+    return bool(owner and owner["capability"] == "propose_cursor_edit"
+                and owner["device_id"] == device.id and device.allows("worker.change"))
+
+
 async def _worker_job(args, ctx):
     job_id = args["job_id"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", job_id):
         raise ValueError("Invalid worker job ID")
-    owner = approvals.get(job_id)
-    if not jobs.owns(ctx.device, job_id) and (not owner or owner["device_id"] != ctx.device.id):
+    if not _owns_worker_job(ctx.device, job_id):
         return {"status": "unknown"}
     job = await worker_client.get_job(job_id)
     if job is None:

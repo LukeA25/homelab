@@ -61,7 +61,7 @@ Each row tracks a distinct gate. All automated evidence here is local. Existing 
 - Review found the original path check rejected a safe temporary destination under an empty sandbox .git mount. The backup helper now recognizes Git HEAD files and worktree markers. Added tests for refusing repository, worktree, source and existing destinations, owner-only modes and database-only output. The deploy simulation also checks Gym and zero calls on a missing diff base.
 - Re-ran Bash syntax checks and `bash scripts/nova-smoke.sh` including the deploy guard, backup fixture and 48 assistant tests. Full reruns using the [baseline commands](PHASE_0.md#repeatable-baseline) passed all 102 assistant and 9 ops-runner tests. The 48 smoke tests overlap the full suite. Existing deprecation warnings remain. No frontend or application code changed during closeout.
 
-Phase 1 and subsequent phases are **not started**.
+Phase 0 closed for local development. Live gates carry forward below.
 
 ## Phase 1 plan · local development from 2921d8d
 
@@ -80,3 +80,4 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | P1-07 | Expose authenticated job streams, interactions and readiness | code verified | 113 assistant tests passed. Includes replay, origin, revoked device and duplicate cancellation checks. |
 | P1-08 | Show reconnecting job status and cancellation in Home | code verified | Dashboard TypeScript and production build passed. Chromium with intercepted requests passed at 390 and 1440 px. Caddy and physical device pending. |
 | P1-09 | Enforce trusted stack limits and paired builds at execution | code verified | 11 runner tests including stale overrides, manual-only recheck and changed image denial. Simulated deploy guard passed. |
+| P1-10 | Rehearse recovery and enforce scope and release checks | code verified | 123 assistant and 12 runner tests passed. Two applies, restored snapshots, CLI and reverse export verified. Live acceptance blocked. |

@@ -1,7 +1,10 @@
 # Nova gateway. Nova-critical: see AGENTS.md before restarting or rebuilding.
 services:
   assistant:
-    build: ../../apps/assistant
+    build:
+      context: ../../apps/assistant
+      args:
+        NOVA_REVISION: ${NOVA_REVISION:-unknown}
     container_name: assistant
     restart: unless-stopped
     env_file:

@@ -49,3 +49,39 @@ def test_stale_cancellation_and_expiry():
     approvals.expire_stale()
     with jobs.transaction(False) as db:
         assert db.execute("SELECT status FROM jobs WHERE id=?", (req["id"],)).fetchone()[0] == "canceled"
+
+
+def test_replay_after_scope_reduction():
+    migrations.apply()
+    device, _ = devices.enroll("limited", ["worker.query"])
+    with jobs.transaction() as db:
+        for _ in range(101):
+            jobs.create(db, device.id, "nova.memory", "memory", "Private")
+        jobs.create(db, device.id, "worker.query", "ask_worker", "Visible")
+    assert [row["title"] for _, row in jobs.replay(device, 0)] == ["Visible"]
+
+
+def test_timeout_does_not_mean_worker_completed(monkeypatch):
+    migrations.apply()
+    phone, _ = devices.enroll("phone", ["worker.query", "worker.status"])
+    ctx = tools.CallContext(phone, "s", "r", action_id="ask")
+    async def timeout(key, question):
+        return {"id": key, "status": "timeout"}
+    monkeypatch.setattr(worker_client, "ask_tracked", timeout)
+    result = asyncio.run(dispatch.call("ask_worker", {"question": "test"}, ctx))
+    assert not result["ok"] and result["status"] == "pending"
+    assert jobs.snapshot(phone)["jobs"][0]["status"] == "running"
+    assert jobs.owns(phone, result["job_id"])
+
+
+def test_replay_eviction_preserves_audit_and_requests_reset():
+    migrations.apply()
+    device, _ = devices.enroll("test", ["worker.query"])
+    with jobs.transaction() as db:
+        job = jobs.create(db, device.id, "worker.query", "query", "Fixture")
+        db.execute("UPDATE sqlite_sequence SET seq=4097 WHERE name='job_events'")
+        jobs.change(db, job["id"], "running")
+        assert [row[0] for row in db.execute("SELECT status FROM job_history ORDER BY revision")] == [
+            "queued", "running"]
+    assert jobs.replay(device, 1) is None
+    assert jobs.snapshot(device)["jobs"][0]["status"] == "running"

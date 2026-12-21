@@ -6,6 +6,7 @@ migration checkpoint. Omit --output for a temporary rehearsal only.
 import argparse
 from contextlib import closing
 import filecmp
+import json
 import os
 from pathlib import Path
 import shutil
@@ -17,6 +18,11 @@ DATABASES = {
     "nova.db": ("approvals",),
     "conversations.db": ("sessions", "turns", "memory_fts"),
     "events.db": ("events", "notifications", "personal_reminders", "planner_runs"),
+}
+MIGRATED = {
+    "nova.db": ("jobs", "job_events", "job_history", "interactions", "request_receipts", "approval_bindings"),
+    "conversations.db": ("memories", "memory_evidence", "projections", "projection_revisions"),
+    "events.db": ("automation_rules", "automation_revisions", "event_signals"),
 }
 FILES = ("nova-config.yaml", "automations.md", "context/persona.md",
          "context/profile.md", "context/user-model.md", "history/observations.jsonl")
@@ -51,11 +57,16 @@ def snapshot(source, target, *, databases_only=False):
         return
     for name in ("context", "history", "logs"):
         shutil.copytree(source / name, target / name, ignore=shutil.ignore_patterns("*.lock"))
-    if (source / "nova-release.json").exists():
-        shutil.copyfile(source / "nova-release.json", target / "nova-release.json")
+    marker = source / "nova-release.json"
+    if marker.exists():
+        if json.loads(marker.read_text()) != {"state": "active", "version": 1}:
+            raise ValueError("Incomplete or unsupported cutover")
+        shutil.copyfile(marker, target / marker.name)
     for name in FILES[:2]:
-        shutil.copyfile(source / name, target / name)
-    for name in FILES:
+        if (source / name).exists():
+            shutil.copyfile(source / name, target / name)
+    required = ("context/persona.md", "nova-config.yaml") if marker.exists() else FILES
+    for name in required:
         if not (target / name).is_file():
             raise ValueError("Required state file missing")
 
@@ -66,6 +77,8 @@ def rehearse(saved, restored):
     if not all(filecmp.cmp(saved / p, restored / p, shallow=False) for p in files):
         raise ValueError("Restore differs from snapshot")
     for name, required in DATABASES.items():
+        if (saved / "nova-release.json").exists() and name in MIGRATED:
+            required += ("schema_migrations", *MIGRATED[name])
         counts = validate(saved / name, required)
         if counts != validate(restored / name, required):
             raise ValueError("Restored row counts differ")

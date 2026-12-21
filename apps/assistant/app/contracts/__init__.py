@@ -99,6 +99,27 @@ class CapabilityDescriptor(Contract):
     availability: Literal["ready", "unavailable", "unknown"]
 
 
+class DomainRef(Contract):
+    """Stable link into the owning store. Never copies an app record."""
+    owner: Literal["nova", "homework", "gym", "calendar", "learning"]
+    kind: Literal["goal", "activity", "task", "commitment", "place", "visit", "event", "delivery"]
+    id: str = Field(min_length=1, max_length=128)
+    revision: int = Field(ge=1)
+
+
+class JobList(Contract):
+    cursor: int = Field(ge=0)
+    jobs: list[JobSnapshot]
+
+
+class InteractionList(Contract):
+    interactions: list[Interaction]
+
+
+class CapabilityList(Contract):
+    capabilities: list[CapabilityDescriptor]
+
+
 class ProviderUsage(Contract):
     purpose: str
     model: str

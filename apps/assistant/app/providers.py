@@ -1,4 +1,4 @@
-"""Injectable adapters. No automatic fallback or billable retries."""
+"""Injectable adapters. Preserve the existing client fallback policy."""
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 from . import openai_client

@@ -11,6 +11,7 @@ from pydantic import Field
 
 from . import approvals, auth, devices, dispatch, jobs, migrations, registry, reqctx
 from .contracts import ActionError, ActionResult, CapabilityDescriptor, Contract, Interaction
+from .contracts import JobSnapshot, JobList, CapabilityList, InteractionList
 from .tools import CallContext
 
 router = APIRouter(prefix="/api/v2")
@@ -18,6 +19,8 @@ authenticate = auth.require(home_session=True)
 
 
 async def principal(device=Depends(authenticate)):
+    if device.legacy:
+        raise HTTPException(403, "An enrolled device is required")
     if not migrations.active():
         raise HTTPException(503, "Migration pending")
     return device
@@ -34,13 +37,15 @@ def readiness():
     engine = None
     if migrations.active():
         with jobs.transaction(False) as db:
-            engine = db.execute("SELECT * FROM service_heartbeats WHERE service='engine'").fetchone()
+            engine = db.execute("""SELECT * FROM service_heartbeats WHERE service IN ('engine','engine-held')
+                                  ORDER BY updated DESC LIMIT 1""").fetchone()
     fresh = bool(engine and 0 <= time.time() - engine["updated"] < 30)
     compatible = bool(fresh and revision != "unknown" and engine["revision"] == revision
                       and engine["protocol"] == protocol == 2)
+    held = bool(fresh and engine["service"] == "engine-held")
     return {"revision": revision, "protocol": protocol, "schema": migrations.VERSION if migrations.active() else 0,
             "engine_revision": engine["revision"] if engine else None, "engine_fresh": fresh,
-            "ready": compatible}
+            "compatible": compatible, "held": held, "ready": compatible and not held}
 
 
 @router.get("/readiness")
@@ -48,7 +53,7 @@ def ready(device=Depends(authenticate)):
     return readiness()
 
 
-@router.get("/capabilities")
+@router.get("/capabilities", response_model=CapabilityList)
 def capabilities(device=Depends(principal)):
     status = readiness()
     result = []
@@ -61,7 +66,7 @@ def capabilities(device=Depends(principal)):
     return {"capabilities": result}
 
 
-@router.get("/jobs")
+@router.get("/jobs", response_model=JobList)
 def snapshot(device=Depends(principal)):
     approvals.expire_stale()
     return jobs.snapshot(device)
@@ -74,8 +79,12 @@ async def stream(request, device, cursor):
         if active != device:
             return
         if time.monotonic() >= heartbeat:
-            if request.url.hostname == "nova.home.arpa" and await authenticate(request, None, None) != device:
-                return
+            if request.url.hostname == "nova.home.arpa":
+                try:
+                    if await authenticate(request, None, None) != device:
+                        return
+                except HTTPException:
+                    return
             heartbeat = time.monotonic() + 15
             yield ": alive\n\n"
         batch = await asyncio.to_thread(jobs.replay, device, cursor)
@@ -94,7 +103,7 @@ async def events(request: Request, cursor: int = 0, last_event_id: int | None = 
                              media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
 
 
-@router.get("/jobs/{key}")
+@router.get("/jobs/{key}", response_model=JobSnapshot)
 def detail(key: str, device=Depends(principal)):
     if not jobs.owns(device, key):
         raise HTTPException(404, "Job not found")
@@ -102,7 +111,7 @@ def detail(key: str, device=Depends(principal)):
         return jobs.public(db.execute("SELECT * FROM jobs WHERE id=?", (key,)).fetchone())
 
 
-@router.get("/interactions")
+@router.get("/interactions", response_model=InteractionList)
 def interactions(device=Depends(principal)):
     approvals.expire_stale()
     with jobs.transaction(False) as db:
@@ -137,7 +146,7 @@ async def decide(device, key, body, token, operation):
         answer = body.decision if isinstance(body, Resolution) else "no"
         outcome = await dispatch.resolve_and_run(key, answer, "ui", CallContext(device, None, rid))
         status = outcome.get("status")
-        if status in ("denied", "executed") and (status != "denied" or answer == "no"):
+        if status == "executed" or (status == "denied" and answer == "no" and "read_back" in outcome):
             status = "success"
         elif status not in ("pending", "outcome_unknown", "failed"):
             status = "conflict"

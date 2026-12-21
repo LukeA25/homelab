@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -34,6 +37,21 @@ app.include_router(notification_router)
 app.include_router(planning_router)
 
 
+@app.exception_handler(StarletteHTTPException)
+@app.exception_handler(RequestValidationError)
+async def api_error(request, exc):
+    invalid = isinstance(exc, RequestValidationError)
+    if not request.url.path.startswith("/api/v2/"):
+        handler = request_validation_exception_handler if invalid else http_exception_handler
+        return await handler(request, exc)
+    code = 422 if invalid else exc.status_code
+    status = {409: "conflict", 503: "unavailable"}.get(code, "failed")
+    error = v2.ActionError(code=f"http_{code}", message="Invalid request" if invalid else str(exc.detail),
+                           retryable=code == 503)
+    result = v2.ActionResult(status=status, request_id=reqctx.request_id.get(), error=error)
+    return JSONResponse(result.model_dump(), status_code=code)
+
+
 class TextTurn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     session_id: str | None = None
@@ -54,7 +72,7 @@ async def _startup() -> None:
     from .tools import HANDLERS
     if set(registry.load()) != set(HANDLERS):
         raise RuntimeError("Capability handler mismatch")
-    app.state.heartbeat = asyncio.create_task(jobs.heartbeat("gateway")) if migrations.active() else None
+    app.state.heartbeat = None
     context_files.ensure_seeded()
     closed = sessions.recover_open_live()
     if closed:
@@ -65,6 +83,10 @@ async def _startup() -> None:
         log.warning("ASSISTANT_DEVICE_TOKEN is the public default and was not imported; enroll devices instead")
     elif token and devices.import_legacy(token, ["*"]):
         log.warning("Imported ASSISTANT_DEVICE_TOKEN as device %s; revoke it after enrolling devices", devices.LEGACY_ID)
+
+    if migrations.active():
+        jobs.beat("gateway")
+        app.state.heartbeat = asyncio.create_task(jobs.heartbeat("gateway"))
 
 
 @app.on_event("shutdown")
@@ -132,7 +154,16 @@ async def ws_ticket(device: Device = Depends(require("nova.voice"))):
     return {"ticket": issue_ws_ticket(device), "expires_in": 60}
 
 
-async def _direct_action(kind: str, fn, *args: Any) -> Any:
+async def _direct_action(kind: str, fn, *args: Any, key: str | None = None) -> Any:
+    from . import migrations
+    device = reqctx.device_id.get()
+    receipt = "http:" + (key or reqctx.request_id.get()) if migrations.active() else None
+    if receipt:
+        saved = jobs.begin_request(device, receipt, approvals.digest(kind, args))
+        if saved is not None:
+            if "result" in saved:
+                return saved["result"]
+            raise HTTPException(409, "Request reused or outcome unconfirmed")
     try:
         result = await fn(*args)
     except ValueError as exc:
@@ -141,6 +172,8 @@ async def _direct_action(kind: str, fn, *args: Any) -> Any:
     except Exception as exc:
         audit.operation(kind, args=list(args), ok=False, error=str(exc))
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if receipt:
+        jobs.finish_request(device, receipt, {"result": result})
     audit.operation(kind, args=list(args), ok=True)
     return result
 
@@ -154,13 +187,15 @@ async def rooms(_: Device = Depends(require("home.lights"))):
 
 
 @app.post("/api/rooms/{room_id}")
-async def set_room(room_id: str, body: dict[str, Any], _: Device = Depends(require("home.lights"))):
-    return await _direct_action("http_set_room", ha.set_room, room_id, body)
+async def set_room(room_id: str, body: dict[str, Any], _: Device = Depends(require("home.lights")),
+                   idempotency_key: str | None = Header(None, min_length=1, max_length=128)):
+    return await _direct_action("http_set_room", ha.set_room, room_id, body, key=idempotency_key)
 
 
 @app.post("/api/scenes/{scene}")
-async def scene(scene: str, _: Device = Depends(require("home.scenes"))):
-    return await _direct_action("http_apply_scene", ha.apply_scene, scene)
+async def scene(scene: str, _: Device = Depends(require("home.scenes")),
+                idempotency_key: str | None = Header(None, min_length=1, max_length=128)):
+    return await _direct_action("http_apply_scene", ha.apply_scene, scene, key=idempotency_key)
 
 
 @app.post("/api/turn")
@@ -286,9 +321,10 @@ async def list_approvals(device: Device = Depends(require())):
     return {"approvals": [_approval_public(a) for a in items]}
 
 
-async def _decide(approval_id: str, decision: str, device: Device, session_id: str | None) -> dict[str, Any]:
+async def _decide(approval_id: str, decision: str, device: Device, session_id: str | None,
+                  expected: str | None = None) -> dict[str, Any]:
     row = approvals.get(approval_id)
-    if row is None:
+    if row is None or (expected and row["capability"] != expected):
         raise HTTPException(status_code=404, detail="Approval not found")
     cap = registry.get(row["capability"])
     if cap is None or not device.allows(cap.scope):
@@ -316,6 +352,8 @@ _JOB_STATUS = {"queued": "running", "running": "running", "done": "done", "error
 
 
 async def _proposals(device) -> list[dict[str, Any]]:
+    if not device.allows("worker.change"):
+        return []
     rows = [r for r in approvals.recent("propose_cursor_edit", limit=20) if r["device_id"] == device.id]
     jobs: dict[str, dict[str, Any]] = {}
     worker_error = None
@@ -358,7 +396,7 @@ async def cursor_proposals(device: Device = Depends(require("worker.status"))):
 
 @app.post("/api/cursor/proposals/{proposal_id}/confirm")
 async def cursor_confirm(proposal_id: str, device: Device = Depends(require("worker.change")), session_id: str | None = Depends(_session)):
-    outcome = await _decide(proposal_id, "yes", device, session_id)
+    outcome = await _decide(proposal_id, "yes", device, session_id, "propose_cursor_edit")
     if not outcome.get("ok"):
         raise HTTPException(status_code=502, detail=outcome.get("error") or "Could not start the coding agent")
     return {"id": proposal_id, "status": "running", "progress": ["Starting Cursor…"]}
@@ -366,7 +404,7 @@ async def cursor_confirm(proposal_id: str, device: Device = Depends(require("wor
 
 @app.post("/api/cursor/proposals/{proposal_id}/cancel")
 async def cursor_cancel(proposal_id: str, device: Device = Depends(require("worker.change")), session_id: str | None = Depends(_session)):
-    await _decide(proposal_id, "no", device, session_id)
+    await _decide(proposal_id, "no", device, session_id, "propose_cursor_edit")
     return {"id": proposal_id, "status": "cancelled"}
 
 

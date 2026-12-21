@@ -325,7 +325,7 @@ async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[s
     payload = {
         "session": {
             "model": cfg["live_model"],
-            "instructions": bootstrap.live_voice_instructions() + "\n" + bootstrap.job_context(device),
+            "instructions": bootstrap.live_voice_instructions(device) + "\n" + bootstrap.job_context(device),
             "audio": {"output": {"voice": voice or nova_config.load()["voice"]}},
             "delegation": {
                 "type": "responses",
@@ -341,7 +341,7 @@ async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[s
         "transport": {"type": "webrtc", "sdp": sdp},
     }
     try:
-        created = await providers.current.realtime(payload)
+        created = await audit.measured("realtime", cfg["live_model"], providers.current.realtime(payload))
     except LiveError:
         sessions.end(conv_id, "create_failed")
         raise

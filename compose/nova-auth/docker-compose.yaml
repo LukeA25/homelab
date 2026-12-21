@@ -3,7 +3,10 @@
 # registry read-only, so gateway restarts never lock anyone out of the apps.
 services:
   nova-auth:
-    build: ../../apps/assistant
+    build:
+      context: ../../apps/assistant
+      args:
+        NOVA_REVISION: ${NOVA_REVISION:-unknown}
     image: nova-auth
     container_name: nova-auth
     restart: unless-stopped

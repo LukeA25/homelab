@@ -130,8 +130,6 @@ def expire_stale() -> None:
             "WHERE status = 'pending' AND expires_at < ?",
             (now, now),
         )
-
-
         jobs.sync_approvals(conn)
 
 

@@ -91,3 +91,67 @@ def test_one_off_and_history():
     with automations.connection() as db:
         assert db.execute("SELECT count(*) FROM personal_reminders").fetchone()[0] == 1
         assert db.execute("SELECT state FROM automation_rules").fetchone()[0] == "consumed"
+
+
+def test_changed_inputs_block_resume(monkeypatch):
+    original = legacy.import_into
+    def interrupt(name, db):
+        if name == "events.db":
+            raise InterruptedError()
+        original(name, db)
+    monkeypatch.setattr(legacy, "import_into", interrupt)
+    with pytest.raises(InterruptedError):
+        migrations.apply()
+    store.path("context/profile.md").write_text("changed under migration")
+    monkeypatch.setattr(legacy, "import_into", original)
+    with pytest.raises(RuntimeError, match="inputs changed"):
+        migrations.apply()
+
+
+def test_migrated_memory_processing_and_reconnect(monkeypatch):
+    import asyncio
+    from app import bootstrap, context_files, devices, engine, jobs, sessions, observations
+    migrations.apply()
+    phone, _ = devices.enroll("owner", ["*"])
+    other, _ = devices.enroll("other", ["nova.voice"])
+    session = sessions.create("live", phone.id)
+    sessions.add_turn(session, "user", "fixture")
+    sessions.end(session, "closed")
+    jobs.memory_sync()
+    start = jobs.snapshot(phone)
+    assert start["jobs"][0]["status"] == "queued"
+    context_files.rewrite("profile", "private profile", reason="fixture", evidence=None)
+
+    async def respond(text):
+        jobs.memory_sync()
+        assert jobs.snapshot(phone)["jobs"][0]["status"] == "running"
+        assert "Conversation memory (running)" in bootstrap.briefing(phone)
+        return {"summary": "private summary", "user_model": "private model",
+                "observations": [{"text": "fixture", "kind": "statement"}]}
+    monkeypatch.setattr(engine, "call_model", respond)
+    assert asyncio.run(engine.run_once())
+    jobs.memory_sync()
+    assert not asyncio.run(engine.run_once())
+    assert [r["status"] for _, r in jobs.replay(phone, start["cursor"])] == ["running", "succeeded"]
+    assert jobs.snapshot(other)["jobs"] == []
+    assert "private" not in bootstrap.briefing(other) + bootstrap.live_voice_instructions(other)
+    assert "private profile" in bootstrap.live_voice_instructions(phone)
+    assert observations.recent()[0]["source"]["session"] == session
+    with store.connect("conversations.db") as db:
+        assert db.execute("SELECT outcome FROM memory_outcomes").fetchone()[0] == "updated"
+    assert sessions.get(session)["summary"] == "private summary"
+
+
+def test_migrated_memory_rolls_back_on_failed_rewrite(monkeypatch):
+    import asyncio
+    from app import engine, sessions, observations
+    migrations.apply()
+    session = sessions.create("live", "phone")
+    sessions.add_turn(session, "user", "fixture")
+    sessions.end(session, "closed")
+    async def respond(text):
+        return {"user_model": "X" * 20000, "observations": [{"kind": "outcome", "text": "lost"}]}
+    monkeypatch.setattr(engine, "call_model", respond)
+    asyncio.run(engine.run_once())
+    assert not observations.recent()
+    assert sessions.get(session)["memory_status"] == "pending"

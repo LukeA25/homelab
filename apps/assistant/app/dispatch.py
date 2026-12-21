@@ -14,11 +14,13 @@ async def call(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
     """Run a capability requested by the model on behalf of ctx.device."""
     cap = registry.get(name)
     if cap is None or name not in HANDLERS:
-        audit.operation("tool_denied", tool=name, args=args, decision="unknown_tool")
+        audit.operation("tool_denied", decision="unknown_tool")
         return {"ok": False, "error": f"Unknown tool: {name}"}
     if cap.policy == "forbidden":
         audit.operation("tool_denied", tool=name, args=args, decision="forbidden")
         return {"ok": False, "error": "That action is not available."}
+    if ctx.device.legacy and migrations.active() and (cap.policy == "approval" or name == "ask_worker"):
+        return {"ok": False, "status": "denied", "error": "An enrolled device is required"}
     active = devices.get_active(ctx.device.id, allow_legacy=ctx.device.legacy)
     if not active or not active.allows(cap.scope) or not ctx.device.allows(cap.scope):
         audit.operation("tool_denied", tool=name, args=args, decision="out_of_scope", scope=cap.scope)
@@ -84,6 +86,11 @@ async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
         "tool_call", tool=name, args=args, ok=ok, result=audit_result,
         approval_id=ctx.approval_id, duration_ms=int((time.monotonic() - started) * 1000),
     )
+    if name == "ask_worker":
+        state = {"timeout": "pending", "queued": "pending", "running": "pending",
+                 "error": "failed", "unknown": "outcome_unknown"}.get(result.get("status"))
+        if state:
+            return {"ok": False, "status": state, "job_id": result.get("id"), "result": result}
     return {"ok": ok, "result": result}
 
 

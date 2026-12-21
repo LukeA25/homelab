@@ -186,7 +186,8 @@ https://nova.home.arpa {
 	import nova_section finance finance-app:8000
 
 	# V2 revalidates Home cookies, origin and job ownership at the gateway.
-	handle /api/v2/* {
+	@nova_jobs path_regexp nova_jobs ^/api/v2/jobs(/stream|/[a-zA-Z0-9_-]+/cancel)?$
+	handle @nova_jobs {
 		reverse_proxy assistant:8000 {
 			flush_interval -1
 		}

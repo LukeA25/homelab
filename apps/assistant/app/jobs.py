@@ -37,6 +37,8 @@ def publish(db, key):
     data = public(row)
     db.execute("INSERT INTO job_events(job_id,device,scope,snapshot) VALUES(?,?,?,?)",
                (key, row["device"], row["scope"], json.dumps(data)))
+    db.execute("INSERT INTO job_history VALUES(?,?,?,?,?)",
+               (key, row["revision"], row["status"], row["updated"], row["attempt"]))
     db.execute("DELETE FROM job_events WHERE seq <= (SELECT max(seq) FROM job_events)-4096")
     return data
 
@@ -49,6 +51,8 @@ def create(db, device, scope, kind, title, *, key=None, session=None, correlatio
         session,correlation,source,resource,cancelable) VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?,?)""",
         (key, device, scope, kind, title, status, now, now, session, correlation, source,
          resource, status == "awaiting_approval"))
+    if status == "running":
+        db.execute("UPDATE jobs SET attempt=1 WHERE id=?", (key,))
     return publish(db, key)
 
 
@@ -110,9 +114,14 @@ def replay(device, cursor):
         first, last = db.execute("SELECT min(seq),max(seq) FROM job_events").fetchone()
         if cursor > (last or 0) or first and cursor < first-1:
             return None
-        return [(r["seq"], json.loads(r["snapshot"])) for r in db.execute(
-            "SELECT * FROM job_events WHERE seq>? AND device=? ORDER BY seq LIMIT 100",
-            (cursor, device.id)) if device.allows(r["scope"])]
+        batch = []
+        for row in db.execute("SELECT * FROM job_events WHERE seq>? AND device=? ORDER BY seq",
+                              (cursor, device.id)):
+            if device.allows(row["scope"]):
+                batch.append((row["seq"], json.loads(row["snapshot"])))
+                if len(batch) == 100:
+                    break
+        return batch
 
 
 def begin_request(device, key, digest):
@@ -133,8 +142,16 @@ def finish_request(device, key, response):
 
 def memory_sync():
     with closing(store.connect("conversations.db")) as source:
-        rows = source.execute("""SELECT id,device_id,memory_status FROM sessions
-            WHERE ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 100""").fetchall()
+        # Recent completions plus every open job, even if its conversation is older.
+        with transaction(False) as db:
+            pending = [r[0] for r in db.execute("""SELECT session FROM jobs WHERE kind='memory'
+                        AND status IN ('queued','running','retry_wait')""")]
+        rows = source.execute("""SELECT id,device_id,memory_status,memory_attempts
+            FROM sessions WHERE memory_status IN ('pending','running')
+            OR id IN (SELECT value FROM json_each(?))
+            OR id IN (SELECT id FROM sessions WHERE ended_at >=
+                (SELECT applied FROM schema_migrations WHERE version=1)
+                ORDER BY ended_at DESC LIMIT 100)""", (json.dumps(pending),)).fetchall()
     with transaction() as db:
         for r in rows:
             key = "memory-" + r["id"]
@@ -142,13 +159,13 @@ def memory_sync():
                      "failed": "failed"}.get(r["memory_status"])
             if not state:
                 continue
+            if state == "queued" and r["memory_attempts"]:
+                state = "retry_wait"
             existing = db.execute("SELECT status FROM jobs WHERE id=?", (key,)).fetchone()
             if not existing:
                 create(db, r["device_id"], "nova.memory", "memory", "Conversation memory",
                        key=key, session=r["id"], status=state, resource=Resource.REASONING)
-            elif existing[0] != state and not (existing[0] == "retry_wait" and state == "queued"):
-                if state == "queued" and existing[0] == "running":
-                    state = "retry_wait"
+            elif existing[0] != state:
                 change(db, key, state)
 
 
@@ -179,19 +196,35 @@ async def reconcile():
         except Exception:
             state = "outcome_unknown"
         with transaction() as db:
-            change(db, r["id"], state, revision=r["revision"])
+            changed = change(db, r["id"], state, revision=r["revision"])
+            if changed:
+                approval = {"succeeded": "executed", "failed": "failed"}.get(state, state)
+                db.execute("UPDATE approvals SET status=? WHERE id=?", (approval, r["id"]))
+
+
+def beat(service):
+    with transaction() as db:
+        db.execute("INSERT OR REPLACE INTO service_heartbeats VALUES(?,?,?,?)",
+                   (service, os.getenv("NOVA_REVISION", "unknown"), int(os.getenv("NOVA_PROTOCOL", "2")), time.time()))
+
+
+def require_gateway_pair():
+    """An unavailable gateway must not stop reminders after a matched release."""
+    revision = os.getenv("NOVA_REVISION")
+    with transaction(False) as db:
+        gateway = db.execute("SELECT * FROM service_heartbeats WHERE service='gateway'").fetchone()
+    if (not gateway or revision in (None, "", "unknown") or revision != gateway["revision"]
+            or gateway["protocol"] != 2 or os.getenv("NOVA_PROTOCOL", "2") != "2"):
+        raise RuntimeError("No compatible gateway release recorded")
 
 
 async def heartbeat(service):
     while True:
         try:
-            with transaction() as db:
-                db.execute("INSERT OR REPLACE INTO service_heartbeats VALUES(?,?,?,?)",
-                           (service, os.getenv("NOVA_REVISION", "unknown"), int(os.getenv("NOVA_PROTOCOL","2")), time.time()))
+            await asyncio.to_thread(beat, service)
             if service == "gateway":
+                await asyncio.to_thread(memory_sync)
                 await reconcile()
-            else:
-                memory_sync()
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning("Status refresh unavailable (%s)", type(exc).__name__)

@@ -146,3 +146,9 @@ def test_policy_rechecked_before_execution(ops, monkeypatch):
     monkeypatch.setattr(main, "MANUAL_ONLY", {"caddy"})
     assert client.post(f"/requests/{rid}/execute", headers=GATEWAY, json={"approval_id":"a"}).status_code == 403
     assert not ran
+
+
+def test_free_form_reason_not_in_audit(ops):
+    main, client, _ = ops
+    client.post("/stacks/caddy/restart", headers=WORKER, json={"reason": "private detail"})
+    assert "private detail" not in (main.DATA / "ops.jsonl").read_text()
