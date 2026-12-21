@@ -1,0 +1,172 @@
+"""Offline, additive migrations. Run only with all writers stopped."""
+import argparse
+from contextlib import closing
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import time
+
+from . import store
+
+MARKER = "nova-release.json"
+VERSION = 1
+SCHEMA = {
+    "nova.db": """
+CREATE TABLE IF NOT EXISTS approval_bindings(id TEXT PRIMARY KEY, digest TEXT NOT NULL);
+CREATE TABLE jobs(id TEXT PRIMARY KEY, device TEXT NOT NULL, scope TEXT NOT NULL,
+ kind TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL,
+ created REAL NOT NULL, updated REAL NOT NULL, reason TEXT, progress INTEGER,
+ resource INTEGER NOT NULL, attempt INTEGER DEFAULT 0, lease REAL, source TEXT,
+ session TEXT, correlation TEXT, result_ref TEXT, cancelable INTEGER NOT NULL);
+CREATE INDEX job_owner ON jobs(device, updated);
+CREATE TABLE job_events(seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT REFERENCES jobs(id),
+ device TEXT NOT NULL, scope TEXT NOT NULL, snapshot TEXT NOT NULL);
+CREATE TABLE interactions(id TEXT PRIMARY KEY, job_id TEXT REFERENCES jobs(id), expires REAL NOT NULL);
+CREATE TABLE request_receipts(device TEXT, key TEXT, digest TEXT NOT NULL, response TEXT,
+ created REAL NOT NULL, PRIMARY KEY(device,key));
+CREATE TABLE service_heartbeats(service TEXT PRIMARY KEY, revision TEXT, protocol INTEGER, updated REAL);
+""",
+    "conversations.db": """
+CREATE TABLE memories(id TEXT PRIMARY KEY, record TEXT NOT NULL, revision INTEGER NOT NULL);
+CREATE TABLE memory_evidence(memory_id TEXT PRIMARY KEY REFERENCES memories(id), source TEXT NOT NULL);
+CREATE TABLE memory_revisions(memory_id TEXT REFERENCES memories(id), revision INTEGER, record TEXT,
+ PRIMARY KEY(memory_id,revision));
+CREATE TABLE categories(id INTEGER PRIMARY KEY, label TEXT UNIQUE);
+CREATE TABLE memory_categories(memory_id TEXT REFERENCES memories(id), category INTEGER REFERENCES categories(id),
+ PRIMARY KEY(memory_id,category));
+CREATE TABLE projections(kind TEXT PRIMARY KEY, content TEXT NOT NULL, revision INTEGER NOT NULL);
+CREATE TABLE projection_revisions(kind TEXT, revision INTEGER, content TEXT, origin TEXT, PRIMARY KEY(kind,revision));
+CREATE TABLE import_records(source TEXT PRIMARY KEY, digest TEXT NOT NULL);
+CREATE TABLE memory_outcomes(session_id TEXT PRIMARY KEY, outcome TEXT NOT NULL);
+""",
+    "events.db": """
+CREATE TABLE automation_rules(id TEXT PRIMARY KEY, record TEXT, revision INTEGER NOT NULL, state TEXT NOT NULL);
+CREATE TABLE automation_revisions(id TEXT, revision INTEGER, record TEXT, state TEXT, changed REAL,
+ PRIMARY KEY(id,revision));
+CREATE TABLE automation_sources(id TEXT PRIMARY KEY, digest TEXT NOT NULL);
+CREATE TABLE event_signals(source TEXT, occurrence TEXT, observed REAL, received REAL, payload TEXT,
+ PRIMARY KEY(source,occurrence));
+"""}
+
+
+def checksum(sql):
+    return sha256(sql.encode()).hexdigest()
+
+
+def marker():
+    return store.data_dir() / MARKER
+
+
+def active():
+    if not marker().exists():
+        return False
+    if json.loads(marker().read_text()) != {"version": VERSION, "state": "active"}:
+        raise RuntimeError("Incomplete or unsupported NOVA release")
+    return True
+
+
+def history(db, sql):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='schema_migrations'").fetchone():
+        return False
+    records = [tuple(r) for r in db.execute("SELECT version,digest FROM schema_migrations ORDER BY version")]
+    if records != [(VERSION, checksum(sql))]:
+        raise RuntimeError("Incompatible schema history")
+    return True
+
+
+def verify(full=True):
+    for name, sql in SCHEMA.items():
+        with closing(store.connect(name, readonly=True)) as db:
+            if not history(db, sql):
+                raise RuntimeError("Migration missing")
+            for statement in sql.split(";"):
+                if statement.strip().startswith("CREATE TABLE"):
+                    table = statement.split("(")[0].split()[-1]
+                    if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
+                        raise RuntimeError("Table missing: " + table)
+            if full and (db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+                         or db.execute("PRAGMA foreign_key_check").fetchone()):
+                raise RuntimeError("Database integrity failed")
+
+
+def startup():
+    if active():
+        verify(full=False)
+    elif any((store.data_dir() / n).exists() and migrated(n) for n in SCHEMA):
+        raise RuntimeError("Missing cutover marker")
+
+
+def migrated(name):
+    with closing(store.connect(name, readonly=True)) as db:
+        return history(db, SCHEMA[name])
+
+
+def apply():
+    from . import approvals, sessions, automations
+    with store.file_lock(marker()):
+        if marker().exists() and json.loads(marker().read_text()) != {"version": VERSION, "state": "migrating"}:
+            startup()
+            verify()
+            return
+        store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "migrating"}))
+        # Reuse v1 bootstrap SQL, including on an empty data directory.
+        approvals._conn().close()
+        sessions._conn().close()
+        with automations.connection():
+            pass
+        for name, sql in SCHEMA.items():
+            with closing(store.connect(name)) as db, db:
+                db.execute("PRAGMA foreign_keys=ON")
+                db.execute("BEGIN IMMEDIATE")
+                if history(db, sql):
+                    continue
+                db.execute("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,digest TEXT,applied REAL)")
+                for statement in sql.split(";"):
+                    if statement.strip():
+                        db.execute(statement)
+                if name == "nova.db":
+                    db.execute("UPDATE approvals SET status='expired',resolved_via='migration' WHERE status='pending'")
+                elif name in ("events.db", "conversations.db"):
+                    from . import legacy
+                    legacy.import_into(name, db)
+                db.execute("INSERT INTO schema_migrations VALUES (?,?,?)", (VERSION, checksum(sql), time.time()))
+        verify()
+        store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "active"}))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["inspect", "plan", "apply", "verify", "export-legacy"])
+    parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--target", type=int, choices=[VERSION], default=VERSION)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    os.umask(0o077)
+    root = args.data_dir.resolve(strict=True)
+    if not root.is_dir() or any((p / ".git/HEAD").is_file() or (p / ".git").is_file()
+                                for p in (root, *root.parents)):
+        parser.error("use a data directory outside the checkout")
+    os.environ["NOVA_DATA_DIR"] = str(root)
+    if args.command == "apply":
+        apply()
+    elif args.command == "verify":
+        startup()
+        verify()
+    elif args.command == "export-legacy":
+        from . import legacy
+        if not args.output or args.output.resolve().is_relative_to(root):
+            parser.error("use a new output outside the source")
+        verify()
+        legacy.export(args.output.resolve())
+    else:
+        from . import legacy
+        print(json.dumps(legacy.inventory()))
+        for name in SCHEMA:
+            print(name, "current" if (root / name).exists() and migrated(name) else "pending")
+        return
+    print(args.command, "verified schema", VERSION)
+
+
+if __name__ == "__main__":
+    main()

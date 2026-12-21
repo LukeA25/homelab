@@ -51,6 +51,8 @@ def snapshot(source, target, *, databases_only=False):
         return
     for name in ("context", "history", "logs"):
         shutil.copytree(source / name, target / name, ignore=shutil.ignore_patterns("*.lock"))
+    if (source / "nova-release.json").exists():
+        shutil.copyfile(source / "nova-release.json", target / "nova-release.json")
     for name in FILES[:2]:
         shutil.copyfile(source / name, target / name)
     for name in FILES:

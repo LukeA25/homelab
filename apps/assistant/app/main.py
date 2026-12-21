@@ -47,6 +47,8 @@ class LiveOffer(BaseModel):
 
 @app.on_event("startup")
 def _startup() -> None:
+    from . import migrations
+    migrations.startup()
     from .tools import HANDLERS
     if set(registry.load()) != set(HANDLERS):
         raise RuntimeError("Capability handler mismatch")

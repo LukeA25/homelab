@@ -152,6 +152,8 @@ async def run_once() -> bool:
 
 
 async def main() -> None:
+    from . import migrations
+    migrations.startup()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if not settings()["openai_api_key"]:
         log.error("OPENAI_API_KEY is not configured; memory passes will fail and be retried")

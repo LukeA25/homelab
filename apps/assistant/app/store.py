@@ -63,6 +63,7 @@ def connect(name: str, *, journal: str = "WAL", readonly: bool = False) -> sqlit
     else:
         conn = sqlite3.connect(path(name), timeout=10, isolation_level=None)
         conn.execute(f"PRAGMA journal_mode={journal}")
+    conn.execute("PRAGMA foreign_keys=ON")
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=10000")
     return conn

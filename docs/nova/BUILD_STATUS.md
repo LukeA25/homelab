@@ -74,3 +74,4 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | P1-01 | Hold shared engine releases | code verified | 102 assistant tests and simulated deploy matrix passed. |
 | P1-02 | Define scoped contracts and injectable voice providers | code verified | 13 contract, pipeline and live tests passed. Embedding disabled. |
 | P1-03 | Bind approval consumption to device, payload and expiry | code verified | 104 assistant tests passed. Existing cross-device proposal visibility test now requires denial. |
+| P1-04 | Gate startup on versioned offline migrations | code verified | 9 migration and API tests passed including interruption, resume and checksum mismatch. Legacy import follows in P1-06. |
