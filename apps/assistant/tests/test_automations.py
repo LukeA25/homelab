@@ -11,7 +11,11 @@ CTX = SimpleNamespace(user_text="Explicit test request")
 
 
 @pytest.mark.asyncio
-async def test_dated_gym_plan_schedules_then_cancel_reconciles(monkeypatch):
+@pytest.mark.parametrize("migrated", [False, True])
+async def test_dated_gym_plan_schedules_then_cancel_reconciles(monkeypatch, migrated):
+    if migrated:
+        from app import migrations
+        migrations.apply()
     now = datetime.now(nova_config.zone())
     day = now.date() + timedelta(days=1)
     due = (now + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)

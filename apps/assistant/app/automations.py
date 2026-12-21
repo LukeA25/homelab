@@ -2,10 +2,12 @@
 
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
+import json
+import time
 import re
 from uuid import uuid4
 
-from . import audit, nova_config, store
+from . import migrations, audit, nova_config, store
 
 PATH = "automations.md"
 HEADER = "# NOVA automations\n\nStanding instructions and pending one-off requests.\n"
@@ -13,14 +15,36 @@ HEADING = re.compile(r"^## ([a-f0-9]{16}) · (recurring|once)$", re.M)
 
 
 def ensure_file():
+    if migrations.active():
+        return
     target = store.path(PATH)
     with store.file_lock(target):
         if not target.exists():
             write({})
 
 
+def load(db):
+    return {r["id"]: json.loads(r["record"]) for r in db.execute(
+        "SELECT * FROM automation_rules WHERE state='active' ORDER BY id")}
+
+
+def save(db, key, rule, state):
+    raw = json.dumps(rule, sort_keys=True)
+    rev = db.execute("""INSERT INTO automation_rules VALUES(?,?,1,?)
+        ON CONFLICT(id) DO UPDATE SET record=excluded.record,revision=revision+1,state=excluded.state
+        RETURNING revision""", (key, raw, state)).fetchone()[0]
+    db.execute("INSERT INTO automation_revisions VALUES(?,?,?,?,?)", (key, rev, raw, state, time.time()))
+
+
 def read():
-    path = store.path(PATH)
+    if migrations.active():
+        with connection() as db:
+            return load(db)
+    return read_file()
+
+
+def read_file():
+    path = store.data_dir() / PATH
     if not path.exists():
         return {}
     text = path.read_text()
@@ -28,6 +52,8 @@ def read():
     if len(headings) != len(re.findall(r"^## ", text, re.M)):
         raise ValueError("Invalid automation heading. Use the format written by Nova.")
     rules = {}
+    if not headings and text.strip() not in ("", HEADER.strip()):
+        raise ValueError("Unrecognized rule file")
     for i, match in enumerate(headings):
         end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
         instruction = text[match.end():end].strip()
@@ -35,16 +61,24 @@ def read():
         if instruction.startswith("Saved: "):
             saved, _, instruction = instruction.partition("\n")
             rule["saved_at"] = datetime.fromisoformat(saved.removeprefix("Saved: ")).isoformat()
+        if match[1] in rules or not instruction.strip():
+            raise ValueError("Duplicate or empty automation")
         rules[match[1]] = rule | {"instruction": instruction.strip()}
     return rules
 
 
 def write(rules):
+    if migrations.active():
+        raise RuntimeError("Legacy rule writer inactive")
+    store.atomic_write(store.path(PATH), render(rules))
+
+
+def render(rules):
     sections = [HEADER]
     for key, rule in rules.items():
         stamp = f"Saved: {rule['saved_at']}\n\n" if "saved_at" in rule else ""
         sections.append(f"## {key} · {rule['kind']}\n\n{stamp}{rule['instruction']}\n")
-    store.atomic_write(store.path(PATH), "\n".join(sections))
+    return "\n".join(sections)
 
 
 def clean(value, length):
@@ -107,12 +141,20 @@ def change_rule(args, ctx):
                 raise ValueError("Use a plain-language instruction")
             rules[key] = {"kind": args.get("kind") or (old or {}).get("kind") or "recurring",
                           "instruction": instruction, "saved_at": datetime.now(nova_config.zone()).isoformat()}
-        if old:
+        if migrations.active():
+            from . import notifications
+            with connection(transaction=True) as db:
+                if old:
+                    notifications.schema(db)
+                    cancel(db, rule_id=key)
+                save(db, key, rules.get(key, old), "removed" if action == "remove" else "active")
+        elif old:
             from . import notifications
             with connection(transaction=True) as db:
                 notifications.schema(db)
                 cancel(db, rule_id=key)
-        write(rules)
+        if not migrations.active():
+            write(rules)
     audit.state_change(store_name="automations", reason=action, evidence=ctx.user_text,
                        explicit=True, automation_id=key, old=old, new=rules.get(key))
     return {"ok": True, "id": key, "rule": rules.get(key), "scheduled": False,

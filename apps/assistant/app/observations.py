@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from . import sessions, store
+from . import sessions, store, migrations, knowledge
 
 PATH = "history/observations.jsonl"
 KINDS = ("statement", "outcome", "inference", "pattern")
@@ -35,6 +35,10 @@ def add(text: str, *, kind: str, source: dict[str, Any], topics: list[str] | Non
         "topics": [str(t)[:40] for t in (topics or [])][:8],
         "source": source,
     }
+    if migrations.active():
+        with knowledge.connection(write=True) as db:
+            knowledge.put(db, record)
+        return record
     target = store.path(PATH)
     with store.file_lock(target):
         with open(target, "a", encoding="utf-8") as fh:
@@ -44,6 +48,8 @@ def add(text: str, *, kind: str, source: dict[str, Any], topics: list[str] | Non
 
 
 def recent(limit: int = 40) -> list[dict[str, Any]]:
+    if migrations.active():
+        return knowledge.recent(limit)
     target = store.path(PATH)
     if not target.exists():
         return []

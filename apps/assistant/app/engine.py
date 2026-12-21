@@ -128,18 +128,31 @@ def apply(job: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         )
         if not model_change.get("ok"):
             raise ValueError(model_change.get("error") or "user model rewrite rejected")
-    sessions.finish_memory(job["id"], str(result.get("summary") or "").strip()[:600])
+    from . import knowledge
+    summary = str(result.get("summary") or "").strip()[:600]
+    if knowledge.current.get() is not None:
+        knowledge.finish(knowledge.current.get(), job["id"], summary, added or (model_change or {}).get("changed"))
+    else:
+        sessions.finish_memory(job["id"], summary)
     return {"observations": added, "user_model": model_change}
 
 
 async def process(job: dict[str, Any]) -> None:
     try:
+        from . import migrations, knowledge
+        versions = knowledge.versions() if migrations.active() else None
         result = await call_model(build_input(job))
-        outcome = apply(job, result)
-        log.info("memory pass %s: %s", job["id"], outcome)
+        if versions is not None:
+            with knowledge.connection(write=True):
+                if versions != knowledge.versions():
+                    raise ValueError("Projection revision conflict")
+                outcome = apply(job, result)
+        else:
+            outcome = apply(job, result)
+        log.info("memory pass %s: %d observations", job["id"], outcome["observations"])
     except Exception as exc:
         status = sessions.fail_memory(job["id"], str(exc))
-        log.warning("memory pass %s failed (%s): %s", job["id"], status, exc)
+        log.warning("memory pass %s failed (%s): %s", job["id"], status, type(exc).__name__)
 
 
 async def run_once() -> bool:

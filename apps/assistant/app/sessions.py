@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import store
+from . import store, migrations
 from .config import settings
 
 DB = "conversations.db"
@@ -177,6 +177,8 @@ def end(session_id: str, reason: str) -> bool:
             (now, reason, "pending" if spoke else "skipped", now, session_id),
         )
         _recost(conn, session_id)
+        if cur.rowcount and not spoke and migrations.active():
+            conn.execute("INSERT OR REPLACE INTO memory_outcomes VALUES(?, 'skipped')", (session_id,))
         return cur.rowcount > 0
 
 
@@ -310,6 +312,8 @@ def fail_memory(session_id: str, error: str) -> str:
             "UPDATE sessions SET memory_status = ?, memory_error = ?, memory_next_at = ? WHERE id = ?",
             (status, error[:500], time.time() + 60 * 2 ** attempts, session_id),
         )
+        if status == "failed" and migrations.active():
+            conn.execute("INSERT OR REPLACE INTO memory_outcomes VALUES(?, 'failed')", (session_id,))
     return status
 
 

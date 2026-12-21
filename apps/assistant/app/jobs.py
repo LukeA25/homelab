@@ -146,7 +146,7 @@ def memory_sync():
             if not existing:
                 create(db, r["device_id"], "nova.memory", "memory", "Conversation memory",
                        key=key, session=r["id"], status=state, resource=Resource.REASONING)
-            elif existing[0] != state:
+            elif existing[0] != state and not (existing[0] == "retry_wait" and state == "queued"):
                 if state == "queued" and existing[0] == "running":
                     state = "retry_wait"
                 change(db, key, state)

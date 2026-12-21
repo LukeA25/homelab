@@ -8,7 +8,7 @@ import logging
 
 from openai import AsyncOpenAI
 
-from . import automations, calendar_events, context_files, gym, notifications, observations, planning, nova_config, store
+from . import migrations, automations, calendar_events, context_files, gym, notifications, observations, planning, nova_config, store
 from .config import settings
 
 log = logging.getLogger("nova.planner")
@@ -132,6 +132,8 @@ def reconcile(day, fingerprint, attempts, rules, plan, decisions):
                 elif item["decision"] == "schedule":
                     automations.insert(db, key, rule_id, item["due"], item["title"], item["body"], item["mode"])
                     if once:
+                        if migrations.active():
+                            automations.save(db, rule_id, rules[rule_id], "consumed")
                         db.execute("INSERT OR IGNORE INTO consumed_automations VALUES (?,?,?)",
                                    (rule_id, rules[rule_id]["instruction"], key))
             db.execute("UPDATE planner_runs SET status='done' WHERE local_day=?", (day.isoformat(),))
@@ -142,6 +144,8 @@ def reconcile(day, fingerprint, attempts, rules, plan, decisions):
 
 
 def retire_locked():
+    if migrations.active():
+        return
     with automations.connection() as db:
         consumed = {row["id"] for row in db.execute("SELECT id FROM consumed_automations")}
     rules = automations.read()
@@ -172,7 +176,7 @@ async def tick():
     config = nova_config.load()
     now = datetime.now(nova_config.zone())
     weekly_review(now, config)
-    if not store.path(automations.PATH).exists():
+    if not migrations.active() and not store.path(automations.PATH).exists():
         return
     with store.file_lock(store.path(automations.PATH)):
         retire_locked()
