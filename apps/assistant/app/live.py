@@ -325,7 +325,7 @@ async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[s
     payload = {
         "session": {
             "model": cfg["live_model"],
-            "instructions": bootstrap.live_voice_instructions(),
+            "instructions": bootstrap.live_voice_instructions() + "\n" + bootstrap.job_context(device),
             "audio": {"output": {"voice": voice or nova_config.load()["voice"]}},
             "delegation": {
                 "type": "responses",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -14,7 +15,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, audit, context_files, devices, dispatch, ha, last_turn, live, memory, pipeline, registry, reqctx, sessions, worker_client, nova_config
+from . import jobs, v2, approvals, audit, context_files, devices, dispatch, ha, last_turn, live, memory, pipeline, registry, reqctx, sessions, worker_client, nova_config
 from .monitoring import router as monitoring_router
 from .notifications import router as notification_router
 from .planning import router as planning_router
@@ -27,6 +28,7 @@ log = logging.getLogger("nova")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Nova gateway")
+app.include_router(v2.router)
 app.include_router(monitoring_router)
 app.include_router(notification_router)
 app.include_router(planning_router)
@@ -46,12 +48,13 @@ class LiveOffer(BaseModel):
 
 
 @app.on_event("startup")
-def _startup() -> None:
+async def _startup() -> None:
     from . import migrations
     migrations.startup()
     from .tools import HANDLERS
     if set(registry.load()) != set(HANDLERS):
         raise RuntimeError("Capability handler mismatch")
+    app.state.heartbeat = asyncio.create_task(jobs.heartbeat("gateway")) if migrations.active() else None
     context_files.ensure_seeded()
     closed = sessions.recover_open_live()
     if closed:
@@ -66,6 +69,9 @@ def _startup() -> None:
 
 @app.on_event("shutdown")
 async def _shutdown() -> None:
+    if app.state.heartbeat:
+        app.state.heartbeat.cancel()
+        await asyncio.gather(app.state.heartbeat, return_exceptions=True)
     await live.shutdown()
 
 
@@ -77,7 +83,9 @@ async def _correlate(request: Request, call_next):
     reqctx.session_id.set(None)
     response = await call_next(request)
     response.headers["X-Request-Id"] = rid
-    if not request.url.path.startswith(("/api/", "/ws/")):
+    if request.url.path.startswith("/api/v2/"):
+        response.headers["Cache-Control"] = "no-store"
+    elif not request.url.path.startswith(("/api/", "/ws/")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 

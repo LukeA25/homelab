@@ -78,6 +78,14 @@ def user_model_summary(limit: int = 2000) -> str:
     return summary[:limit]
 
 
+def job_context(device):
+    from . import jobs, migrations
+    if not migrations.active():
+        return ""
+    recent = jobs.snapshot(device)["jobs"][:5]
+    return "\n".join(f"- {j['title']} ({j['status']})" for j in recent)
+
+
 def briefing(device: Device) -> str:
     caps = registry.for_device(device)
     parts = [
@@ -87,7 +95,10 @@ def briefing(device: Device) -> str:
         "## User profile\n" + (context_files.read("profile") or "(empty)"),
         "## User model summary (your working understanding)\n" + (user_model_summary() or "(nothing yet)"),
     ]
-    recent = _recent()
+    work = job_context(device)
+    if work:
+        parts.append("## Confirmed job states\n" + work)
+    recent = _recent() if device.allows("nova.memory") else ""
     if recent:
         parts.append("## Recent conversations\n" + recent)
     return "\n\n".join(parts)

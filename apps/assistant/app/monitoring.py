@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import audit, store
+from . import signals
 from .auth import require
 
 router = APIRouter()
@@ -47,11 +48,15 @@ def ingest(body: Webhook, device=Depends(require("events.kuma"))):
         raise HTTPException(422, "Heartbeat time is in the future")
     state = STATES[hb.status]
     with closing(connect()) as db:
+        db.execute("BEGIN IMMEDIATE")
         changed = db.execute("""INSERT INTO monitors(id,observed,source_time,since)
             VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET observed=excluded.observed,
             source_time=excluded.source_time,
             since=CASE WHEN monitors.observed=excluded.observed THEN monitors.since ELSE excluded.since END
             WHERE monitors.source_time < excluded.source_time""", (hb.monitorID, state, stamp, now))
+        if changed.rowcount:
+            signals.record(db, device, "kuma", f"{hb.monitorID}:{stamp}", stamp, now, state=state)
+        db.commit()
     if changed.rowcount:
         audit.operation("monitor_heartbeat", monitor_id=hb.monitorID, state=state)
     return {"status": "accepted" if changed.rowcount else "ignored"}

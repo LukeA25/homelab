@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AwareDatetime, BaseModel, StrictBool
 
 from . import audit, nova_config, store
+from . import signals
 from .auth import require
 
 router = APIRouter()
@@ -58,9 +59,14 @@ def report(body: FocusReport, device=Depends(require("notifications.dnd"))):
         raise HTTPException(422, "Observation is in the future")
     with closing(store.connect("events.db")) as db:
         schema(db)
-        db.execute("""INSERT INTO focus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
+        db.execute("BEGIN IMMEDIATE")
+        changed = db.execute("""INSERT INTO focus VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
             enabled=excluded.enabled, observed=excluded.observed WHERE excluded.observed>focus.observed
             OR (excluded.observed=focus.observed AND excluded.enabled=1)""", (body.enabled, observed))
+        if changed.rowcount:
+            signals.record(db, device, "focus", f"{device.id}:{observed}:{body.enabled}", observed, now,
+                           enabled=body.enabled)
+        db.commit()
         state = focus(db, now)
     audit.operation("focus_report", state=state)
     return {"state": state}

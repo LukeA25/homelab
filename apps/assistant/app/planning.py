@@ -9,6 +9,7 @@ import httpx
 from pydantic import AwareDatetime, BaseModel, Field
 
 from . import store
+from . import signals
 from .auth import require
 
 router = APIRouter()
@@ -54,6 +55,9 @@ def location(body: Transition, device=Depends(require("events.location"))):
         changed = not previous or previous["transition"] != body.transition
         db.execute("INSERT INTO place_reports(device,place,transition,observed,changed) VALUES(?,?,?,?,?)",
                    (device.id, body.place, body.transition, observed, changed))
+        if changed:
+            signals.record(db, device, "location", f"{device.id}:{body.place}:{observed}", observed, now,
+                           transition=body.transition)
         db.commit()
     return {"status": "recorded" if changed else "refreshed"}
 

@@ -1,0 +1,159 @@
+"""Versioned, device-owned status and interaction endpoints."""
+import asyncio
+import json
+import os
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import Field
+
+from . import approvals, auth, devices, dispatch, jobs, migrations, registry, reqctx
+from .contracts import ActionError, ActionResult, CapabilityDescriptor, Contract, Interaction
+from .tools import CallContext
+
+router = APIRouter(prefix="/api/v2")
+authenticate = auth.require(home_session=True)
+
+
+async def principal(device=Depends(authenticate)):
+    if not migrations.active():
+        raise HTTPException(503, "Migration pending")
+    return device
+
+
+@router.get("/health")
+def health():
+    return {"ok": True, "api": 2}
+
+
+def readiness():
+    revision = os.getenv("NOVA_REVISION", "unknown")
+    protocol = int(os.getenv("NOVA_PROTOCOL", "2"))
+    engine = None
+    if migrations.active():
+        with jobs.transaction(False) as db:
+            engine = db.execute("SELECT * FROM service_heartbeats WHERE service='engine'").fetchone()
+    fresh = bool(engine and 0 <= time.time() - engine["updated"] < 30)
+    compatible = bool(fresh and revision != "unknown" and engine["revision"] == revision
+                      and engine["protocol"] == protocol == 2)
+    return {"revision": revision, "protocol": protocol, "schema": migrations.VERSION if migrations.active() else 0,
+            "engine_revision": engine["revision"] if engine else None, "engine_fresh": fresh,
+            "ready": compatible}
+
+
+@router.get("/readiness")
+def ready(device=Depends(authenticate)):
+    return readiness()
+
+
+@router.get("/capabilities")
+def capabilities(device=Depends(principal)):
+    status = readiness()
+    result = []
+    for cap in registry.for_device(device):
+        availability = "unknown"
+        if cap.scope == "nova.automations" or cap.scope.startswith("calendar."):
+            availability = "ready" if status["ready"] else "unavailable"
+        result.append(CapabilityDescriptor(name=cap.name, owner=cap.app, policy=cap.policy,
+            effect=cap.effect, scope=cap.scope, parameters=cap.parameters, availability=availability))
+    return {"capabilities": result}
+
+
+@router.get("/jobs")
+def snapshot(device=Depends(principal)):
+    approvals.expire_stale()
+    return jobs.snapshot(device)
+
+
+async def stream(request, device, cursor):
+    heartbeat = 0
+    while not await request.is_disconnected():
+        active = await asyncio.to_thread(devices.get_active, device.id, allow_legacy=device.legacy)
+        if active != device:
+            return
+        if time.monotonic() >= heartbeat:
+            if request.url.hostname == "nova.home.arpa" and await authenticate(request, None, None) != device:
+                return
+            heartbeat = time.monotonic() + 15
+            yield ": alive\n\n"
+        batch = await asyncio.to_thread(jobs.replay, device, cursor)
+        if batch is None:
+            yield "event: reset\ndata: {}\n\n"
+            return
+        for cursor, item in batch:
+            yield f"id: {cursor}\nevent: job\ndata: {json.dumps(item)}\n\n"
+        await asyncio.sleep(1)
+
+
+@router.get("/jobs/stream")
+async def events(request: Request, cursor: int = 0, last_event_id: int | None = Header(None),
+                 device=Depends(principal)):
+    return StreamingResponse(stream(request, device, last_event_id if last_event_id is not None else cursor),
+                             media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+
+
+@router.get("/jobs/{key}")
+def detail(key: str, device=Depends(principal)):
+    if not jobs.owns(device, key):
+        raise HTTPException(404, "Job not found")
+    with jobs.transaction(False) as db:
+        return jobs.public(db.execute("SELECT * FROM jobs WHERE id=?", (key,)).fetchone())
+
+
+@router.get("/interactions")
+def interactions(device=Depends(principal)):
+    approvals.expire_stale()
+    with jobs.transaction(False) as db:
+        rows = db.execute("""SELECT j.*, a.read_back, i.expires FROM jobs j JOIN interactions i ON j.id=i.job_id
+            JOIN approvals a ON a.id=i.id WHERE j.device=? AND j.status='awaiting_approval'""", (device.id,))
+        return {"interactions": [Interaction(id=r["id"], job_id=r["id"], summary=r["read_back"],
+                 revision=r["revision"], expires_at=r["expires"]) for r in rows if device.allows(r["scope"])]}
+
+
+class Revision(Contract):
+    revision: int = Field(gt=0)
+
+
+class Resolution(Revision):
+    decision: Literal["yes", "no"]
+
+
+async def decide(device, key, body, token, operation):
+    from . import audit
+    row = detail(key, device)
+    receipt = "v2:" + token
+    cached = jobs.begin_request(device.id, receipt, approvals.digest(operation, key, body.model_dump()))
+    if cached is not None:
+        if cached.get("status") in ("conflict", "outcome_unknown"):
+            raise HTTPException(409, "Request already used or outcome unknown")
+        return cached
+    rid = reqctx.request_id.get()
+    if not row["cancelable"] or row["revision"] != body.revision:
+        result = ActionResult(status="conflict", request_id=rid, job_id=key,
+                              error=ActionError(code="stale", message="Refresh job state"))
+    else:
+        answer = body.decision if isinstance(body, Resolution) else "no"
+        outcome = await dispatch.resolve_and_run(key, answer, "ui", CallContext(device, None, rid))
+        status = outcome.get("status")
+        if status in ("denied", "executed") and (status != "denied" or answer == "no"):
+            status = "success"
+        elif status not in ("pending", "outcome_unknown", "failed"):
+            status = "conflict"
+        result = ActionResult(status=status, request_id=rid, job_id=key)
+    audit.operation("interaction", job_id=key, status=result.status)
+    jobs.finish_request(device.id, receipt, result.model_dump())
+    return result
+
+
+@router.post("/jobs/{key}/cancel", response_model=ActionResult)
+async def cancel(key: str, body: Revision, device=Depends(principal),
+                 idempotency_key: str = Header(min_length=1, max_length=128)):
+    return await decide(device, key, body, idempotency_key, "cancel")
+
+
+@router.post("/interactions/{key}/resolve", response_model=ActionResult)
+async def resolve(key: str, body: Resolution, device=Depends(principal),
+                  idempotency_key: str = Header(min_length=1, max_length=128)):
+    return await decide(device, key, body, idempotency_key, "resolve")

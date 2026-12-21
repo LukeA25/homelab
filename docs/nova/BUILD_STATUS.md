@@ -77,3 +77,4 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | P1-04 | Gate startup on versioned offline migrations | code verified | 9 migration and API tests passed including interruption, resume and checksum mismatch. Legacy import follows in P1-06. |
 | P1-05 | Track jobs, replay, claims and uncertain handoffs | code verified | 107 assistant tests passed including concurrent approval, idempotency, expiry and worker reconciliation. |
 | P1-06 | Migrate personal evidence and automation rules behind cutover marker | code verified | 14 targeted tests passed including real-shaped fixtures, revision conflict and consumed one-off replay. |
+| P1-07 | Expose authenticated job streams, interactions and readiness | code verified | 113 assistant tests passed. Includes replay, origin, revoked device and duplicate cancellation checks. |
