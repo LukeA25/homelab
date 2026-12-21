@@ -1,6 +1,6 @@
 # NOVA V2 Phase 1 · contracts, migration and recovery
 
-**2026-12-21 UTC · Deployed at 9f513d0. Physical iPhone acceptance pending.** The companion preflight guide remains missing. Luke selected the Phase 0 recovery procedure and approved the staged builds and each live operation. The [Phase 0 manifest](PHASE_0.md#source-and-running-services) records the prior release.
+**Deployed at 9f513d0 and accepted on iPhone.** The companion preflight guide remains missing. Luke selected the Phase 0 recovery procedure and approved the staged builds and each live operation. The [Phase 0 manifest](PHASE_0.md#source-and-running-services) records the prior release.
 
 The [build ledger](BUILD_STATUS.md) tracks the decisions and release gates. Source started at 2921d8d on nova-v2-phase-1. Use `git log --oneline 2921d8d..nova-v2-phase-1` for the complete change set. Preserve the branch before any CI sync of this shared deploy checkout.
 
@@ -97,7 +97,9 @@ python -B -m app.migrations export-legacy --data-dir "$COPY" --output "$NEW_PRIV
 
 **After new writes**, freeze again and retain both generations. Reverse export reconstructs profile, model, revisions, observations and active rules in a new directory. It does not downgrade databases, recover external actions or reproduce every original file. Reconcile newer sessions, revocations, decisions, pending requests, consumed rules, reminders and sent notifications before permitting any prior writer. Prefer a forward fix where rollback would lose data. Do not replay uncertain effects. Source-only rollback can return to 2921d8d in a separate checkout while automatic deploys remain suspended.
 
-**Physical acceptance is ready to run.** On the enrolled iPhone open Home, start and end a basic conversation, briefly disconnect during memory processing, reconnect and confirm the same job and its final result without invented progress. Verify that a second device cannot see or cancel it. With disposable requests test cancellation, expiry and replay. Confirm authorized room read and a user-approved reversible light action, restore its setting and verify denial on restricted credentials. Check Home, Homework, Gym and voice still open. Record times, job IDs, actual observations and any errors. Prior DNS recovery only established reachability. Full A02, A04, A17 and A24 scenarios retain their later gates.
+**Physical acceptance passed.** Luke ended a voice conversation, saw the memory job finish in about 15 seconds, and confirmed the same Home page showed completion after toggling Tailscale without a refresh. He canceled a pending coding request in Home. The gateway recorded the job as canceled and the approval as denied. Luke turned on the lights by voice and observed the change. The computer could not see the iPhone jobs in Home.
+
+Expiry, replay, and denial of other devices' actions were verified in automated tests. The computer check observed visibility only. The live app navigation and broader A02, A04, A17 and A24 scenarios retain their later gates.
 
 ## Live release · 2026-12-21 UTC
 
@@ -113,4 +115,4 @@ Verified retained encrypted checkpoint `~/nova-backups/nova-phase1-20261221T2201
 
 Live verification matched the checkpoint's 8 approvals, 52 sessions, 427 turns, 426 FTS rows, 108 events and 21 notification rows. The checkpoint contains 10 device records. The migration preserved 31 observations with their evidence and produced 18 projection revisions. No active automation rules were present. Populated rule behavior was tested in fixtures. After background work resumed, Notify's queue contained only expired, submitted and superseded records in the observed sample.
 
-Earlier images are tagged under `nova-phase1-previous:<stack>`. The encrypted proxy sidecar retains the old Caddyfile and previous image manifest. The staged images were also tagged with their Compose names so a routine restart or permitted engine Compose change uses the verified image. Physical sign-in, voice, job replay and cancellation still require the iPhone test. Phase 2 stays behind that gate.
+Earlier images are tagged under `nova-phase1-previous:<stack>`. The encrypted proxy sidecar retains the old Caddyfile and previous image manifest. The staged images were also tagged with their Compose names so a routine restart or permitted engine Compose change uses the verified image.

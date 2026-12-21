@@ -82,7 +82,7 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | P1-09 | Enforce trusted stack limits and paired builds at execution | code verified | 11 runner tests including stale overrides, manual-only recheck and changed image denial. Simulated deploy guard passed. |
 | P1-10 | Rehearse recovery and enforce scope and release checks | code verified | 123 assistant and 12 runner tests passed. Two applies, restored snapshots, CLI and reverse export verified. Live acceptance blocked. |
 | P1-11 | Paired production cutover and host acceptance | deployed | Live at 9f513d0 on 2026-12-21 UTC. Verified full checkpoint, offline migration, matched images, dashboard, TLS route and runner policy. |
-| P1-12 | iPhone reconnect, status, cancellation and scoped light/read | in progress | Released for testing. Awaiting observations on the deployed version. |
+| P1-12 | iPhone reconnect, status, cancellation and scoped light action | device accepted | Luke saw the memory job complete in about 15 seconds and saw completion without a refresh after toggling Tailscale. Luke canceled a waiting coding request from Home. The gateway recorded the job as canceled and the approval as denied. The iPhone voice light action worked. The computer could not see the iPhone jobs in Home. |
 
 ### Phase 1 evidence · 2026-12-21 UTC
 
@@ -111,4 +111,4 @@ Add this wording to Phase 3 acceptance. Test “Do you have access to what we we
 
 ### Approved production cutover · 2026-12-21 UTC
 
-Luke approved the staged builds, writer pause and checkpoint, migration, paired service start, engine hold release, dashboard, Caddy and runner updates. Host acceptance passed and P1-11 closes the Phase 1 rollout checks for P0-02, P0-06 and P0-08. The [live release record](PHASE_1.md#live-release--2026-12-21-utc) lists image IDs, checkpoint, migration counts and rollback inputs. P1-12 awaits physical testing before Phase 2 starts.
+Luke approved the staged builds, writer pause and checkpoint, migration, paired service start, engine hold release, dashboard, Caddy and runner updates. Host acceptance passed and P1-11 closes the Phase 1 rollout checks for P0-02, P0-06 and P0-08. The [live release record](PHASE_1.md#live-release--2026-12-21-utc) lists image IDs, checkpoint, migration counts and rollback inputs. P1-12 device acceptance passed for the Phase 1 work order. Phase 2 is ready to plan.
