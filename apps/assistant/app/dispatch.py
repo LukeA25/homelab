@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from . import approvals, audit, devices, registry
+from . import approvals, audit, devices, jobs, migrations, registry
 from .config import settings
 from .tools import HANDLERS, CallContext
 
@@ -29,6 +29,17 @@ async def call(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
         audit.operation("tool_denied", tool=name, args=args, decision="invalid_args", error=str(exc))
         return {"ok": False, "error": f"Invalid arguments: {exc}"}
 
+    if migrations.active() and ctx.action_id and (cap.effect == "write" or name == "ask_worker"):
+        cached = jobs.begin_request(ctx.device.id, ctx.action_id, approvals.digest(name, args, ctx.session_id))
+        if cached is not None:
+            return cached
+        outcome = await _authorized(name, args, ctx, cap)
+        jobs.finish_request(ctx.device.id, ctx.action_id, outcome)
+        return outcome
+    return await _authorized(name, args, ctx, cap)
+
+
+async def _authorized(name, args, ctx, cap):
     if cap.policy == "approval":
         text = registry.read_back(cap, args)
         approval = approvals.create(
@@ -66,7 +77,7 @@ async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
             "tool_call", tool=name, args=args, ok=False, error=str(exc),
             approval_id=ctx.approval_id, duration_ms=int((time.monotonic() - started) * 1000),
         )
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": "No confirmed result", "status": "outcome_unknown"}
     ok = not (isinstance(result, dict) and result.get("ok") is False)
     audit_result = {"status": result["status"]} if name.startswith("calendar_") else result
     audit.operation(
@@ -103,5 +114,15 @@ async def resolve_and_run(approval_id: str, decision: str, via: str, ctx: CallCo
         user_text=ctx.user_text, approval_id=approval_id,
     )
     outcome = await _run(row["capability"], row["args"], run_ctx)
-    approvals.record_result(approval_id, outcome["ok"], outcome.get("result") or outcome.get("error"))
+    state = None
+    result = outcome.get("result") or {}
+    if outcome.get("status") == "outcome_unknown" or result.get("status") == "unknown":
+        state = "outcome_unknown"
+    elif result.get("status") in ("started", "queued", "running", "timeout"):
+        state = "running"
+    elif result.get("status") in ("failed", "error"):
+        outcome["ok"] = False
+    approvals.record_result(approval_id, outcome["ok"], result or outcome.get("error"), state)
+    if state:
+        outcome.update(status="pending" if state == "running" else state, job_id=approval_id)
     return {"status": "executed" if outcome["ok"] else "failed", "read_back": row["read_back"], **outcome}

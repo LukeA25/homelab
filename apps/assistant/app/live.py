@@ -269,6 +269,7 @@ class LiveSession:
         rid = self._request_id()
         reqctx.request_id.set(rid)
         ctx = CallContext(device=self.device, session_id=self.conv_id, request_id=rid, user_text=self.last_user_text)
+        ctx.action_id = f"live:{self.conv_id}:{item.get('call_id') or rid}"
         self.active_tools[rid] = name
         try:
             out = await dispatch.call(name, args, ctx)

@@ -53,6 +53,8 @@ async def settle_pending_approval(text: str, device: Device, session_id: str | N
     if decision == "yes":
         detail = json.dumps(outcome.get("result") if outcome.get("ok") else outcome.get("error"), default=str)[:1500]
         state = "It ran successfully." if outcome.get("ok") else "It was approved but failed."
+        if outcome.get("status") in ("pending", "outcome_unknown", "not_pending", "denied"):
+            state = "Execution is not confirmed. Status: " + outcome["status"]
         return f"The user approved: {what}\n{state} Result: {detail}\nTell the user the outcome."
     if decision == "no":
         return f"The user declined: {what}\nIt was not run. Acknowledge briefly."
@@ -131,6 +133,7 @@ async def _tool_loop(
             name = item.name
             args = parse_tool_args(item.arguments)
             await status("tool", tool=name)
+            ctx.action_id = f"classic:{request_id}:{item.call_id}"
             out = await dispatch.call(name, args, ctx)
             actions.append({"tool": name, "ok": bool(out.get("ok")), "status": out.get("status")})
             cursor_proposal = _proposal_from(name, args, out) or cursor_proposal

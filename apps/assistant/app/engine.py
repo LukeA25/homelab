@@ -179,6 +179,8 @@ async def main() -> None:
             except TimeoutError:
                 pass
 
+    from . import jobs
+    heartbeat = asyncio.create_task(jobs.heartbeat("engine")) if migrations.active() else None
     planner_task = asyncio.create_task(plan_loop())
     calendar_task = asyncio.create_task(calendar_events.refresh_loop(stop))
     try:
@@ -202,6 +204,9 @@ async def main() -> None:
                     except asyncio.TimeoutError:
                         pass
     finally:
+        if heartbeat:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
         for task in (calendar_task, planner_task):
             task.cancel()
         await asyncio.gather(calendar_task, planner_task, return_exceptions=True)

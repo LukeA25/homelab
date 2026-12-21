@@ -311,7 +311,7 @@ async def _proposals(device) -> list[dict[str, Any]]:
     rows = [r for r in approvals.recent("propose_cursor_edit", limit=20) if r["device_id"] == device.id]
     jobs: dict[str, dict[str, Any]] = {}
     worker_error = None
-    if any(r["status"] in ("approved", "executed", "failed") for r in rows):
+    if any(r["status"] in ("approved", "executed", "running", "failed") for r in rows):
         try:
             jobs = {j["id"]: j for j in await worker_client.list_jobs(limit=40)}
         except Exception as exc:
@@ -327,7 +327,9 @@ async def _proposals(device) -> list[dict[str, Any]]:
         elif r["status"] == "failed":
             item["status"] = "error"
             item["error"] = json.dumps(r["result"]) if r["result"] is not None else "Dispatch failed"
-        elif r["status"] in ("approved", "executed"):
+        elif r["status"] == "outcome_unknown":
+            item["status"] = "unknown"
+        elif r["status"] in ("approved", "executed", "running"):
             job = jobs.get(r["id"])
             if job:
                 item.update(

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Awaitable, Callable
 
-from . import approvals, automations, calendar_events, calendar_service, context_files, finance, gym, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
+from . import jobs, migrations, approvals, automations, calendar_events, calendar_service, context_files, finance, gym, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
 from .devices import Device
 
 
@@ -18,6 +18,7 @@ class CallContext:
     request_id: str | None
     user_text: str | None = None
     approval_id: str | None = None
+    action_id: str | None = None
 
 
 Handler = Callable[[dict[str, Any], CallContext], Awaitable[Any]]
@@ -68,7 +69,22 @@ async def _cursor_status(args: dict[str, Any], ctx: CallContext) -> Any:
 
 
 async def _ask_worker(args: dict[str, Any], ctx: CallContext) -> Any:
-    return await worker_client.ask(args["question"])
+    if not migrations.active():
+        return await worker_client.ask(args["question"])
+    with jobs.transaction() as db:
+        job = jobs.create(db, ctx.device.id, "worker.query", "ask_worker", "Worker question",
+                          session=ctx.session_id, correlation=ctx.request_id, status="running")
+        db.execute("UPDATE jobs SET source=id,lease=? WHERE id=?", (jobs.time.time()+120, job["id"]))
+    try:
+        result = await worker_client.ask_tracked(job["id"], args["question"])
+        state = {"done": "succeeded", "error": "failed", "timeout": "running"}.get(result.get("status"), "outcome_unknown")
+    except Exception:
+        result = {"id": job["id"], "status": "unknown", "ok": False}
+        state = "outcome_unknown"
+    with jobs.transaction() as db:
+        jobs.change(db, job["id"], state)
+        db.execute("UPDATE jobs SET lease=NULL WHERE id=?", (job["id"],))
+    return result
 
 
 async def _propose_cursor_edit(args: dict[str, Any], ctx: CallContext) -> Any:
@@ -95,7 +111,7 @@ async def _worker_job(args, ctx):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", job_id):
         raise ValueError("Invalid worker job ID")
     owner = approvals.get(job_id)
-    if not owner or owner["device_id"] != ctx.device.id:
+    if not jobs.owns(ctx.device, job_id) and (not owner or owner["device_id"] != ctx.device.id):
         return {"status": "unknown"}
     job = await worker_client.get_job(job_id)
     if job is None:

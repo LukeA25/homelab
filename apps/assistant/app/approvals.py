@@ -15,7 +15,7 @@ import time
 import uuid
 from typing import Any
 
-from . import store
+from . import jobs, migrations, store
 
 DB = "nova.db"
 
@@ -109,6 +109,9 @@ def create(
         )
         row = _row(conn.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone())
         conn.execute("INSERT INTO approval_bindings VALUES (?,?)", (approval_id, binding(row)))
+        if migrations.active():
+            jobs.sync_approvals(conn)
+            jobs.approved_job(conn, row)
     return row
 
 
@@ -121,11 +124,15 @@ def get(approval_id: str) -> dict[str, Any] | None:
 def expire_stale() -> None:
     now = time.time()
     with _conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute(
             "UPDATE approvals SET status = 'expired', resolved_at = ?, resolved_via = 'timeout' "
             "WHERE status = 'pending' AND expires_at < ?",
             (now, now),
         )
+
+
+        jobs.sync_approvals(conn)
 
 
 def pending_for(device_id: str, session_id: str | None) -> dict[str, Any] | None:
@@ -162,14 +169,24 @@ def resolve(approval_id, decision, via, device, session_id):
             registry.validate_args(cap, row["args"])
         conn.execute("UPDATE approvals SET status=?, resolved_at=?, resolved_via=? WHERE id=?",
                      (status, time.time(), via, approval_id))
+        if migrations.active():
+            state = "running" if status == "approved" else "canceled"
+            if not jobs.change(conn, approval_id, state, reason=None if state == "running" else status):
+                raise RuntimeError("Approval job mismatch")
+            if state == "running":
+                conn.execute("UPDATE jobs SET lease=? WHERE id=?", (time.time()+60, approval_id))
         return None if via == "invalid" else dict(row, status=status)
 
 
-def record_result(approval_id: str, ok: bool, result: Any) -> None:
+def record_result(approval_id: str, ok: bool, result: Any, state=None) -> None:
     with _conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if migrations.active():
+            jobs.change(conn, approval_id, state or ("succeeded" if ok else "failed"))
+            conn.execute("UPDATE jobs SET lease=NULL WHERE id=?", (approval_id,))
         conn.execute(
             "UPDATE approvals SET status = ?, result_json = ? WHERE id = ?",
-            ("executed" if ok else "failed", json.dumps(result, default=str), approval_id),
+            ((state or ("executed" if ok else "failed")), json.dumps(result, default=str), approval_id),
         )
 
 
