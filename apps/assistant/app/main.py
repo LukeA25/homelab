@@ -47,7 +47,9 @@ class LiveOffer(BaseModel):
 
 @app.on_event("startup")
 def _startup() -> None:
-    registry.load()
+    from .tools import HANDLERS
+    if set(registry.load()) != set(HANDLERS):
+        raise RuntimeError("Capability handler mismatch")
     context_files.ensure_seeded()
     closed = sessions.recover_open_live()
     if closed:
@@ -269,7 +271,7 @@ def _approval_public(a: dict[str, Any]) -> dict[str, Any]:
 async def list_approvals(device: Device = Depends(require())):
     items = [
         a for a in approvals.recent(limit=30)
-        if a["status"] == "pending" and (cap := registry.get(a["capability"])) and device.allows(cap.scope)
+        if a["device_id"] == device.id and a["status"] == "pending" and (cap := registry.get(a["capability"])) and device.allows(cap.scope)
     ]
     return {"approvals": [_approval_public(a) for a in items]}
 
@@ -282,6 +284,8 @@ async def _decide(approval_id: str, decision: str, device: Device, session_id: s
     if cap is None or not device.allows(cap.scope):
         audit.operation("auth_denied", approval_id=approval_id, scope=cap.scope if cap else None)
         raise HTTPException(status_code=403, detail="This device is not permitted to decide that")
+    if row["device_id"] != device.id:
+        raise HTTPException(status_code=404, detail="Approval not found")
     outcome = await dispatch.resolve_and_run(approval_id, decision, "ui", _ctx(device, session_id))
     if outcome.get("status") == "not_pending":
         current = approvals.get(approval_id) or {}
@@ -301,8 +305,8 @@ async def decide_approval(
 _JOB_STATUS = {"queued": "running", "running": "running", "done": "done", "error": "error", "timeout": "running"}
 
 
-async def _proposals() -> list[dict[str, Any]]:
-    rows = approvals.recent("propose_cursor_edit", limit=20)
+async def _proposals(device) -> list[dict[str, Any]]:
+    rows = [r for r in approvals.recent("propose_cursor_edit", limit=20) if r["device_id"] == device.id]
     jobs: dict[str, dict[str, Any]] = {}
     worker_error = None
     if any(r["status"] in ("approved", "executed", "failed") for r in rows):
@@ -329,15 +333,15 @@ async def _proposals() -> list[dict[str, Any]]:
                     error=job.get("error"), progress=job.get("progress") or [],
                 )
             else:
-                item["status"] = "running"
+                item["status"] = "unknown"
                 item["progress"] = [f"Worker status unavailable: {worker_error}"] if worker_error else []
         out.append(item)
     return out
 
 
 @app.get("/api/cursor/proposals")
-async def cursor_proposals(_: Device = Depends(require("worker.status"))):
-    return {"proposals": await _proposals()}
+async def cursor_proposals(device: Device = Depends(require("worker.status"))):
+    return {"proposals": await _proposals(device)}
 
 
 @app.post("/api/cursor/proposals/{proposal_id}/confirm")

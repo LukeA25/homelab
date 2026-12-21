@@ -48,7 +48,7 @@ async def _cursor_status(args: dict[str, Any], ctx: CallContext) -> Any:
     pending = [
         {"id": a["id"], "prompt": a["args"].get("prompt")}
         for a in approvals.recent("propose_cursor_edit", limit=10)
-        if a["status"] == "pending"
+        if a["device_id"] == ctx.device.id and a["status"] == "pending"
     ]
     try:
         health = await worker_client.health()
@@ -60,7 +60,7 @@ async def _cursor_status(args: dict[str, Any], ctx: CallContext) -> Any:
         "cursor_configured": health.get("cursor_configured"),
         "recent_jobs": [
             {"id": j["id"], "kind": j["kind"], "status": j["status"], "prompt": (j.get("prompt") or "")[:160]}
-            for j in jobs
+            for j in jobs if (owner := approvals.get(j["id"])) and owner["device_id"] == ctx.device.id
         ],
         "pending_approvals": pending,
         "note": "Change requests run only after the user says yes or taps Confirm.",
@@ -94,6 +94,9 @@ async def _worker_job(args, ctx):
     job_id = args["job_id"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", job_id):
         raise ValueError("Invalid worker job ID")
+    owner = approvals.get(job_id)
+    if not owner or owner["device_id"] != ctx.device.id:
+        return {"status": "unknown"}
     job = await worker_client.get_job(job_id)
     if job is None:
         return {"status": "unknown"}

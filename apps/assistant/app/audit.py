@@ -61,7 +61,13 @@ def _base(kind: str) -> dict[str, Any]:
 def operation(kind: str, **fields: Any) -> None:
     """Gateway action, auth decision, approval or worker call."""
     record = _base(kind)
-    record.update({k: sanitize(v) for k, v in fields.items()})
+    allowed = {"tool", "decision", "scope", "ok", "duration_ms", "approval_id", "via",
+               "state", "monitor_id", "attempt", "conversation", "job_id", "status", "revision",
+               "month_usd", "limit_usd", "model", "tokens", "purpose"}
+    record.update({k: sanitize(v) for k, v in fields.items() if k in allowed})
+    if fields.get("tool") == "set_room_lights" and isinstance(fields.get("args"), dict):
+        record["args"] = {k: v for k, v in fields["args"].items()
+                          if k in {"room_id", "on"} and v in ("bedroom", "living_room", True, False)}
     _append(OPERATIONS, record)
 
 

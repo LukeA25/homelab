@@ -8,6 +8,7 @@ or from a tap in the client UI. The model has no tool that resolves approvals.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -47,7 +48,17 @@ def _conn():
         )
         """
     )
+    conn.execute("CREATE TABLE IF NOT EXISTS approval_bindings (id TEXT PRIMARY KEY, digest TEXT NOT NULL)")
     return conn
+
+
+def digest(*values):
+    return hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def binding(row):
+    return digest(row["device_id"], row["session_id"], row["capability"], row["args"],
+                  row["expires_at"], row["read_back"], row["id"])
 
 
 def _row(r) -> dict[str, Any]:
@@ -84,6 +95,7 @@ def create(
     now = time.time()
     approval_id = str(uuid.uuid4())
     with _conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         # A new request supersedes any older pending one for the same conversation.
         conn.execute(
             "UPDATE approvals SET status = 'expired', resolved_at = ?, resolved_via = 'superseded' "
@@ -95,7 +107,9 @@ def create(
             "status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
             (approval_id, capability, json.dumps(args), read_back, device_id, session_id, request_id, now, now + ttl_seconds),
         )
-    return get(approval_id)  # type: ignore[return-value]
+        row = _row(conn.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone())
+        conn.execute("INSERT INTO approval_bindings VALUES (?,?)", (approval_id, binding(row)))
+    return row
 
 
 def get(approval_id: str) -> dict[str, Any] | None:
@@ -125,18 +139,30 @@ def pending_for(device_id: str, session_id: str | None) -> dict[str, Any] | None
     return _row(r) if r else None
 
 
-def resolve(approval_id: str, decision: str, via: str) -> dict[str, Any] | None:
-    """Atomically move a pending approval to approved/denied/expired. None if it was not pending."""
+def resolve(approval_id, decision, via, device, session_id):
+    from . import registry
+
     status = {"yes": "approved", "no": "denied", "other": "expired"}[decision]
-    expire_stale()
     with _conn() as conn:
-        cur = conn.execute(
-            "UPDATE approvals SET status = ?, resolved_at = ?, resolved_via = ? WHERE id = ? AND status = 'pending'",
-            (status, time.time(), via, approval_id),
-        )
-        if cur.rowcount == 0:
+        conn.execute("BEGIN IMMEDIATE")
+        raw = conn.execute("""SELECT a.*, b.digest FROM approvals a JOIN approval_bindings b USING(id)
+            WHERE id=? AND device_id=? AND status='pending'""", (approval_id, device.id)).fetchone()
+        if not raw:
             return None
-    return get(approval_id)
+        row = _row(raw)
+        if via == "voice" and row["session_id"] != session_id:
+            return None
+        cap = registry.get(row["capability"])
+        if not cap or cap.policy != "approval" or not device.allows(cap.scope):
+            return None
+        if row["digest"] != binding(row) or row["expires_at"] <= time.time():
+            status = "expired"
+            via = "invalid"
+        else:
+            registry.validate_args(cap, row["args"])
+        conn.execute("UPDATE approvals SET status=?, resolved_at=?, resolved_via=? WHERE id=?",
+                     (status, time.time(), via, approval_id))
+        return None if via == "invalid" else dict(row, status=status)
 
 
 def record_result(approval_id: str, ok: bool, result: Any) -> None:

@@ -47,6 +47,7 @@ class FakeSideband:
 
 @pytest.fixture
 def fake(monkeypatch):
+    devices.enroll("phone", ["*"])
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     config.settings.cache_clear()
     monkeypatch.setattr(live, "TURN_GAP_S", 0.05)
@@ -204,7 +205,7 @@ def test_over_budget_refuses_new_sessions(fake, monkeypatch):
 
 def test_live_endpoints_require_voice_scope(fake):
     _, scoped = devices.enroll("tv", ["theology.*"])
-    _, phone = devices.enroll("phone", ["*"])
+    _, phone = devices.enroll("api-phone", ["*"])
     with TestClient(main.app) as c:
         assert c.post("/api/live/start", json={"sdp": OFFER}).status_code == 401
         assert c.post("/api/live/start", json={"sdp": OFFER}, headers={"X-Assistant-Token": scoped}).status_code == 403

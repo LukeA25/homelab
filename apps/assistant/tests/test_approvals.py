@@ -32,6 +32,8 @@ def test_classify(text, expected):
 
 @pytest.fixture
 def ran(monkeypatch):
+    from app import devices
+    devices.enroll("phone", ["*"])
     seen = []
 
     async def handler(args, ctx):
@@ -79,3 +81,22 @@ def test_newer_request_supersedes_older(ran):
     assert approvals.get(first["approval_id"])["status"] == "expired"
     settle("yes")
     assert ran == [second["approval_id"]]
+
+
+def test_owner_binding_and_revalidation(ran):
+    from app import devices, audit
+    devices.enroll("other", ["*"])
+    req = _request()
+    key = req["approval_id"]
+    other = CallContext(OTHER, "s1", "r2")
+    assert not asyncio.run(dispatch.resolve_and_run(key, "yes", "ui", other))["ok"]
+    assert approvals.get(key)["status"] == "pending"
+    with approvals._conn() as db:
+        db.execute("UPDATE approvals SET args_json=?", ('{"prompt":"replacement"}',))
+    settle("yes")
+    assert not ran and approvals.get(key)["status"] == "expired"
+    _request()
+    devices.revoke("phone")
+    settle("yes")
+    assert not ran
+    assert "rename a variable" not in str(audit.read_recent())

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from . import approvals, audit, registry
+from . import approvals, audit, devices, registry
 from .config import settings
 from .tools import HANDLERS, CallContext
 
@@ -19,7 +19,8 @@ async def call(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
     if cap.policy == "forbidden":
         audit.operation("tool_denied", tool=name, args=args, decision="forbidden")
         return {"ok": False, "error": "That action is not available."}
-    if not ctx.device.allows(cap.scope):
+    active = devices.get_active(ctx.device.id, allow_legacy=ctx.device.legacy)
+    if not active or not active.allows(cap.scope) or not ctx.device.allows(cap.scope):
         audit.operation("tool_denied", tool=name, args=args, decision="out_of_scope", scope=cap.scope)
         return {"ok": False, "error": "That action is not permitted from this device."}
     try:
@@ -77,7 +78,10 @@ async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
 
 async def resolve_and_run(approval_id: str, decision: str, via: str, ctx: CallContext) -> dict[str, Any]:
     """Apply the user's decision to a pending approval; on yes, run exactly the approved call."""
-    row = approvals.resolve(approval_id, decision, via)
+    active = devices.get_active(ctx.device.id, allow_legacy=ctx.device.legacy)
+    if not active or active.scopes != ctx.device.scopes:
+        return {"ok": False, "status": "denied", "error": "Device authorization changed"}
+    row = approvals.resolve(approval_id, decision, via, active, ctx.session_id)
     if row is None:
         audit.operation("approval_resolve_failed", approval_id=approval_id, decision=decision, via=via)
         return {"ok": False, "status": "not_pending", "error": "That request is no longer pending."}
