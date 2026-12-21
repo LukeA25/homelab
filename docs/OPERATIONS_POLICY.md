@@ -15,6 +15,8 @@ Self-healing is intentionally limited in V1. Nova may notice failures and reques
 | Data | Reading app data for diagnosis | Restoring from backup; schema migrations on shared databases (homework) | Deleting runtime data under `/srv/appdata` or `/home/landerson/homework-test/data` |
 | Host | Reading system state | Package updates, Docker daemon or Tailscale changes, firewall changes | Disabling the external recovery path (SSH, Portainer) |
 
+For NOVA V2, [Phase 1](nova/PHASE_1.md) requires separate approval for migration, release, changes to live state and each protected operation. Preserve independent host access. Engine Compose changes can reuse the current image. Shared builds require a coordinated host release. Do not release a maintenance hold through automation. Until the runner rollout is verified, treat both Notify and the engine as protected on that runner.
+
 ## Rules for any repair
 
 - Before a repair, state the observed failure, the intended action, its impact, how you will verify it worked, and how to roll it back.

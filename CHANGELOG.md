@@ -2,6 +2,12 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 1 · local only
+
+- Added device-bound approval decisions, durable jobs, scoped replay, Home status and cancellation. The existing WebRTC, push-to-talk and app routes remain available.
+- Added [offline migration and recovery tooling](docs/nova/PHASE_1.md) for profile, model, evidence and rules. Production still uses the old stores. A new full checkpoint and coordinated release are required.
+- Held shared engine builds, added a maintenance mode and version checks, and restricted the runner's effective allowlist. Live policy drift remains until the separately approved rollout.
+
 ## NOVA V2 Phase 0
 
 - Restricted automatic deployment to the eight routine stacks. Worker, Home Assistant and Portainer now require manual action. Missing diff bases fail the deploy job.

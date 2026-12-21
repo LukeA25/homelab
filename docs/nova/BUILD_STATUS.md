@@ -81,3 +81,24 @@ ADR 0002. Use nova.db for atomic job and approval transitions, conversations.db 
 | P1-08 | Show reconnecting job status and cancellation in Home | code verified | Dashboard TypeScript and production build passed. Chromium with intercepted requests passed at 390 and 1440 px. Caddy and physical device pending. |
 | P1-09 | Enforce trusted stack limits and paired builds at execution | code verified | 11 runner tests including stale overrides, manual-only recheck and changed image denial. Simulated deploy guard passed. |
 | P1-10 | Rehearse recovery and enforce scope and release checks | code verified | 123 assistant and 12 runner tests passed. Two applies, restored snapshots, CLI and reverse export verified. Live acceptance blocked. |
+| P1-11 | Paired production cutover and host acceptance | blocked | P0-02 fresh full checkpoint, P0-06 runner drift, P0-08 matched images and operation-specific approvals outstanding. |
+| P1-12 | iPhone reconnect, status, cancellation and scoped light/read | blocked | Requires P1-11 and real observations. No Phase 1 device acceptance. |
+
+### Phase 1 evidence · 2026-12-21 UTC
+
+**Local implementation and rehearsal verified. Stop before production and Phase 2.** The [implementation and recovery record](PHASE_1.md) contains the API, data ownership, commands, before/after counts, latency, rollback and physical acceptance sequence. No services were deployed or migrated. The [Phase 0 runtime manifest](PHASE_0.md#source-and-running-services) remains the last observation. P0-03R/07 power and DNS resilience, P0-04D/09 field checks and later P0-10/11 work remain open.
+
+| V2 reference and milestone | Local commit | Main implementation and verification | Deployment and user observation |
+|---|---|---|---|
+| §2, A17 · P1-01 | da52187 | scripts/deploy.sh and check-nova-deploy.sh, fake Docker | Blocked P1-11 |
+| §2.2 · P1-02 | cdd7e3f | assistant contracts, providers, registry, test_contracts, test_registry, test_pipeline, test_live | Blocked P1-11/12 |
+| §2.2 · P1-03 | 293246a | approvals, dispatch, audit, test_approvals, test_dispatch, test_api | Blocked P1-11/12 |
+| §2.1, A04 · P1-04 | 7f94750 | migrations, store, test_migrations | Copy only |
+| §2.3, A02/A24 · P1-05 | 7f48ca6 | jobs, tools, worker_client, test_jobs | Blocked P1-11/12 |
+| §2.1, A04/A06 · P1-06 | b091e63 | knowledge, legacy, sessions, automations, planner, test_migrations, test_engine, test_automations | Copy and fixtures only |
+| §2.2–3 · P1-07 | 2bf60cd | v2, signals, monitoring, notifications, planning, test_v2 | Blocked P1-11/12 |
+| §2.3, A02 · P1-08 | 53dc496 | dashboard WorkStatus, Caddyfile, frontend/test_jobs.cjs | Simulated Chromium only |
+| §2.2, A17 · P1-09 | d2c41c7 | ops-runner app/main.py and test_ops | Blocked P1-11 |
+| §8 Phase 1, A24 · P1-10 | d5d67ec | scripts/rehearse-nova.py, nova-backup.py, paired release and scope tests, updated smoke suite | Temporary copy only |
+
+The isolated Python baseline increased from 153 to 177 passing tests. All 10 Node tests, six frontend builds, Home and Gym browser checks passed. The 68 assistant smoke tests overlap the full suite. Caddy adaptation excluded private includes. No external provider behavior, image rebuild, authenticated production flow, HA effect, actual iPhone reconnect or rollback of post-cutover live writes was tested. No push or Phase 2 work.

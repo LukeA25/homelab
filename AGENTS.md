@@ -18,7 +18,7 @@ For NOVA V2, follow [the specification](NOVA_V2_ARCHITECTURE_AND_IMPLEMENTATION.
 
 The protection is about **runtime impact**, not about which files you touch. You may read and edit any file a task needs. You must **ask the user first** before any action that could interrupt or destabilize Nova's running voice/control path.
 
-> Nova's persona and profile live in `/srv/appdata/nova/context/` and change only through the gateway (versioned and audited). `apps/assistant/seed/` is used only to seed an empty data directory.
+> Only the gateway may change persona or profile on explicit instruction. Persona remains a file. Before the approved V2 cutover the profile is also in `/srv/appdata/nova/context/`. After cutover the profile, user model and observations are in conversations.db and rules are in events.db. Treat these databases, nova.db and nova-release.json as live state requiring approval. Never edit retired files to update active state. See [Phase 1 recovery](docs/nova/PHASE_1.md).
 
 ### Dependency inventory
 
@@ -36,7 +36,7 @@ The protection is about **runtime impact**, not about which files you touch. You
 | Host networking | host | `tailscaled` restart or config change, Tailscale serve/funnel changes, Docker daemon restart, firewall changes | — |
 `agent-worker` (the Cursor coding agent) is not on the voice path, but it is the remote repair channel: it is **manual-only** and must never be rebuilt or restarted from inside itself. If it is down, use the host recovery path below.
 
-`nova-engine` (post-session memory pass, idle-conversation cleanup) is not on the voice path: if it stops, voice keeps working and finished conversations queue until it returns. It is a routine stack built from `apps/assistant/` and auto-deployed. It writes `/srv/appdata/nova/context/user-model.md` (explicit=false in the audit log) but never persona, profile, settings or devices.
+`nova-engine` (post-session memory pass, idle-conversation cleanup) is not on the voice path: if it stops, voice keeps working and finished conversations queue until it returns. It shares source with the gateway. Only Compose changes using the running image are routine for the engine. Hold shared builds for an approved paired release. The engine maintains the user model, evidence, planner and delivery queue. It never edits persona, profile, settings or devices.
 
 Services Nova calls as tools (Home Assistant, `homework-app`, `finance-app`) are not on the voice path: if they stop, a tool fails but voice keeps working. Notify is protected for Phase 4 delivery.
 
@@ -49,7 +49,7 @@ Services Nova calls as tools (Home Assistant, `homework-app`, `finance-app`) are
 
 When asking, state: what you will do, the anticipated impact (what goes down and for how long), the recovery path, how you will verify success, and how to roll back. Approval covers that one operation only.
 
-**Routine stacks** may be started, restarted or rebuilt when a task needs it: `finance-app`, `guitar-app`, `theology-app`, `homework-app`, `learning-app`, `jellyfin`, `uptime-kuma`, `nova-engine`. This list matches `ROUTINE_STACKS` in `apps/ops-runner`; change both together.
+**Routine stacks** may be started, restarted or rebuilt when a task needs it: `finance-app`, `guitar-app`, `theology-app`, `homework-app`, `learning-app`, `jellyfin`, `uptime-kuma`, `nova-engine`. The engine image exception above applies. Keep this ceiling in sync with `MAX_ROUTINE` in `apps/ops-runner` and the deploy script. Environment overrides may narrow it.
 
 ### How the worker operates containers
 
