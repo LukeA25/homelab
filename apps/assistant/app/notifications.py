@@ -20,7 +20,7 @@ router = APIRouter()
 PLAN_PENDING = """EXISTS (SELECT 1 FROM personal_reminders r
     JOIN automation_plans p ON p.local_day=r.local_day
     LEFT JOIN planner_runs run ON run.local_day=r.local_day
-    WHERE r.id=notifications.event AND r.rule_id IS NOT NULL
+    WHERE r.id=notifications.event AND r.rule_id IS NOT NULL AND r.id NOT LIKE 'slot-%'
     AND (run.status IS NULL OR run.status<>'done'))"""
 
 
@@ -140,12 +140,20 @@ class Intent(BaseModel):
 
 
 def read_card(db, key, device):
-    row = db.execute("""SELECT c.id, c.expires, c.decision, r.title, r.body, r.mode
+    from . import schedule
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_reminders'").fetchone():
+        raise HTTPException(404, "Check-in unavailable")
+    schedule.schema(db)
+    migrations.push_schema(db)
+    row = db.execute("""SELECT c.id, c.expires, c.decision, r.title, r.body, r.mode,
+        coalesce(d.interaction,c.event) AS interaction,i.state
         FROM reminder_cards c JOIN personal_reminders r ON r.id=c.event
+        LEFT JOIN event_details d ON d.id=c.event
+        LEFT JOIN invitations i ON i.id=coalesce(d.interaction,c.event)
         WHERE c.id=? AND c.device=?""", (key, device.id)).fetchone()
     if row is None or not device.allows("app.home"):
         raise HTTPException(404, "Check-in unavailable")
-    return dict(row) | {"expired": row["expires"] <= time.time()}
+    return dict(row) | {"expired": row["expires"] <= time.time() or row["state"] in ("completed","expired","canceled")}
 
 
 @router.get("/api/v2/notifications/cards/{key}")
@@ -163,6 +171,10 @@ def respond(key: str, body: Intent, device=Depends(home)):
             return current
         db.execute("UPDATE reminder_cards SET decision=?,answered=? WHERE id=?",
                    (body.decision, time.time(), key))
+        if current["state"]:
+            from . import invitations
+            invitations.decision(db,current["interaction"],device.id,
+                "complete" if body.decision=="yes" else "decline",time.time())
         result = read_card(db, key, device)
         db.commit()
         return result
@@ -217,8 +229,9 @@ async def release(check_homework, zone):
         if not token or focus(db, now) != "off":
             return
         has_personal = db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_reminders'").fetchone()
-        ready = f"AND NOT ({PLAN_PENDING})" if has_personal else ""
-        row = db.execute(f"SELECT * FROM notifications WHERE status='queued' {ready} ORDER BY created LIMIT 1").fetchone()
+        ready = f"""AND NOT ({PLAN_PENDING}) AND NOT EXISTS (SELECT 1 FROM personal_reminders p
+            WHERE p.id=notifications.event AND p.due>?)""" if has_personal else ""
+        row = db.execute(f"SELECT * FROM notifications WHERE status='queued' {ready} ORDER BY created LIMIT 1", (now,) if has_personal else ()).fetchone()
     if row is None:
         return
     sample = row["event"].startswith(("sample:homework:", "sample:gym:"))
@@ -231,6 +244,9 @@ async def release(check_homework, zone):
     with closing(store.connect("events.db")) as db:
         db.execute("BEGIN IMMEDIATE")
         now = time.time()
+        current = db.execute("SELECT * FROM notifications WHERE event=? AND status='queued'",(row["event"],)).fetchone()
+        if not current or current["created"]!=row["created"] or current["expires"]!=row["expires"]:
+            return
         if focus(db, now) != "off" or row["expires"] <= now:
             return
         primary = db.execute("SELECT * FROM push_primary").fetchone()
@@ -253,8 +269,21 @@ async def release(check_homework, zone):
                 return
             reminder = db.execute("SELECT * FROM personal_reminders WHERE id=? AND status='queued'",
                                   (row["event"],)).fetchone()
-            if reminder is None:
+            if reminder is None or reminder["due"]>now:
                 return
+            from . import schedule, event_runs
+            schedule.schema(db)
+            details = db.execute("SELECT * FROM event_details WHERE id=?",(row["event"],)).fetchone()
+            if details and details["interaction"]:
+                if not event_runs.eligible(db,details,now):
+                    db.commit()
+                    return
+                if not db.execute("SELECT 1 FROM invitations WHERE id=? AND device=?",
+                                  (details["interaction"],device.id)).fetchone():
+                    db.execute("UPDATE notifications SET status='cancelled' WHERE event=?",(row["event"],))
+                    db.execute("UPDATE personal_reminders SET status='cancelled' WHERE id=?",(row["event"],))
+                    db.commit()
+                    return
             db.execute("UPDATE personal_reminders SET status='unknown' WHERE id=?", (row["event"],))
             destination, target = "nova", "/"
             if reminder["mode"] in ("conversation", "question"):
@@ -288,6 +317,9 @@ async def release(check_homework, zone):
                   else "failed" if failed or counts.get("removed") else "no_subscribers")
         db.execute("BEGIN IMMEDIATE")
         if personal:
+            if accepted:
+                from . import invitations
+                invitations.submitted(db,row["event"],device.id,time.time())
             db.execute("UPDATE personal_reminders SET status=? WHERE id=? AND status='unknown'",
                        ("completed" if accepted else status, row["event"]))
         db.execute("UPDATE notifications SET status=?,accepted=?,failed=? WHERE event=?",

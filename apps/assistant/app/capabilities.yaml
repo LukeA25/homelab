@@ -387,7 +387,7 @@ capabilities:
     summary: Add, edit, or remove a user-requested natural-language reminder rule.
     description: >-
       Only act on explicit user direction. Preserve the user's condition in plain language.
-      Use recurring for standing rules and once for a one-off that still needs context to
+      Use change_schedule repeat for exact intervals and clock times. Use recurring for contextual standing rules and once for a one-off that still needs context to
       resolve its time. For an exact one-off time use change_reminder. Edit or remove by ID.
       Saving a rule does not mean a notification was scheduled.
     parameters:
@@ -967,4 +967,60 @@ capabilities:
       properties:
         id: {type: integer, minimum: 1}
       required: [id]
+      additionalProperties: false
+
+  - name: inspect_schedule
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: read
+    summary: Inspect automations, event history, notification outbox and this device's pending conversations.
+    description: Look up by optional ID. Check the current zone before scheduling. Queued, submitted and completed are distinct.
+    parameters:
+      type: object
+      properties:
+        id: {type: string, maxLength: 180}
+      additionalProperties: false
+
+  - name: change_schedule
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: write
+    summary: Schedule recurring reminders, future reasoning, direct pushes, travel zone and invitation responses.
+    description: >-
+      Only on explicit request. Use repeat for exact recurrence, including every two months.
+      Supply the user's instruction, unit, every, start date YYYY-MM-DD and comma-separated HH:MM times.
+      Use zone local for travel or an IANA zone for anchored rules. Replace the entire rule by ID,
+      or pause, resume or delete. Event schedules a one-off, push queues a direct notification.
+      Include title and body for new items. Use at with ISO offset or omit for immediate.
+      Use change_reminder for elapsed delays. A condition requires expires with offset.
+      Move one occurrence by ID with at and handler notify for definite or reason for tentative.
+      Update replaces a personal push, cancel or done dismisses one pending item.
+      Use mode conversation for invitations, question for yes/no intent. Only enable follow_minutes
+      when requested with sufficient expiry. Inspect invitations and ask if ambiguous. Discuss starts
+      a review, complete immediately on user confirmation, decline stops nudges, defer requires at.
+      Travel sets current IANA zone or home to reset. Confirm resolved time and zone, mention fallback.
+      Ask about ambiguous deadlines. Never shift calendar or homework deadlines.
+    parameters:
+      type: object
+      properties:
+        action: {type: string, enum: [repeat, replace, pause, resume, delete, event, push, move, update, cancel, done, discuss, complete, decline, defer, travel]}
+        id: {type: string, maxLength: 180}
+        title: {type: string, minLength: 1, maxLength: 100}
+        body: {type: string, minLength: 1, maxLength: 400}
+        instruction: {type: string, minLength: 1, maxLength: 1000}
+        unit: {type: string, enum: [day, week, month]}
+        every: {type: integer, minimum: 1, maximum: 120}
+        start: {type: string, maxLength: 10}
+        times: {type: string, maxLength: 47}
+        zone: {type: string, maxLength: 80}
+        at: {type: string, maxLength: 40}
+        expires: {type: string, maxLength: 40}
+        handler: {type: string, enum: [notify, reason, weekly]}
+        condition: {type: string, enum: [focus_off, arrive_home, job_succeeded]}
+        job_id: {type: string, maxLength: 128}
+        mode: {type: string, enum: [reminder, conversation, question]}
+        follow_minutes: {type: integer, minimum: 1, maximum: 1440}
+      required: [action]
       additionalProperties: false

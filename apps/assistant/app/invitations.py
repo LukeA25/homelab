@@ -1,0 +1,138 @@
+"""Authenticated invitations and follow-ups share the Notify outcome transaction."""
+
+import time
+
+from . import automations, schedule
+
+OPEN = ("pending", "active", "deferred")
+
+
+def submitted(db, event, device, now):
+    row = db.execute(
+        """SELECT r.*,d.interaction,d.follow_minutes FROM personal_reminders r
+        LEFT JOIN event_details d USING(id) WHERE id=?""",
+        (event,),
+    ).fetchone()
+    if row["mode"] not in ("conversation", "question"):
+        return
+    key = row["interaction"] or event
+    minutes = row["follow_minutes"] or 0
+    db.execute(
+        """INSERT OR IGNORE INTO invitations(id,device,topic,state,expires,minutes,updated)
+        VALUES(?,?,?,'pending',?,?,?)""",
+        (key, device, row["body"], row["expires"], minutes, now),
+    )
+    invite = db.execute("SELECT * FROM invitations WHERE id=? AND device=?", (key, device)).fetchone()
+    if invite and invite["state"] == "deferred" and invite["until"] <= now:
+        db.execute("UPDATE invitations SET state='pending',until=NULL WHERE id=?", (key,))
+    if not invite or invite["state"] not in OPEN or not minutes or invite["repeats"] >= 2:
+        return
+    due = now + minutes * 60
+    child = "follow-" + event
+    if (
+        due >= invite["expires"]
+        or db.execute("SELECT 1 FROM personal_reminders WHERE id=?", (child,)).fetchone()
+    ):
+        return
+    schedule.create(
+        db,
+        dict(row) | {"handler": "reason"},
+        device,
+        now,
+        due,
+        invite["expires"],
+        key=child,
+        parent=event,
+        interaction=key,
+    )
+    db.execute("UPDATE invitations SET repeats=repeats+1 WHERE id=?", (key,))
+
+
+def decision(db, key, device, action, now, until=None):
+    row = db.execute("SELECT * FROM invitations WHERE id=? AND device=?", (key, device)).fetchone()
+    if not row or row["expires"] <= now or row["state"] not in OPEN:
+        raise ValueError("Invitation unavailable or resolved")
+    state = {"complete": "completed", "decline": "canceled", "defer": "deferred", "discuss": "active"}[
+        action
+    ]
+    if action == "defer" and not now < until < row["expires"]:
+        raise ValueError("Defer within the invitation window")
+    if action == "discuss":
+        until = now + 900
+    db.execute("UPDATE invitations SET state=?,until=?,updated=? WHERE id=?", (state, until, now, key))
+    if state not in OPEN or action == "defer":
+        for item in db.execute("SELECT id FROM event_details WHERE interaction=?", (key,)).fetchall():
+            automations.cancel(db, reminder_id=item["id"])
+        if action == "defer":
+            schedule.create(
+                db,
+                {
+                    "title": "NOVA check-in",
+                    "body": row["topic"],
+                    "mode": "conversation",
+                    "handler": "notify",
+                    "follow_minutes": row["minutes"],
+                },
+                device,
+                now,
+                until,
+                row["expires"],
+                interaction=key,
+                parent=key,
+            )
+    return {"id": key, "state": state}
+
+
+def linked_thread(card, device):
+    """Resolve another transport card for the same open invitation."""
+    with automations.connection() as db:
+        row = db.execute(
+            """SELECT i.thread FROM reminder_cards c LEFT JOIN event_details d ON d.id=c.event
+            JOIN invitations i ON i.id=coalesce(d.interaction,c.event)
+            WHERE c.id=? AND c.device=? AND i.device=? AND i.expires>?
+            AND i.state IN ('pending','active','deferred')""",
+            (card, device, device, time.time()),
+        ).fetchone()
+        return row[0] if row else None
+
+
+def activate(card, device, thread):
+    if not card or not thread:
+        return
+    now = time.time()
+    with automations.connection(transaction=True) as db:
+        db.execute(
+            """UPDATE invitations SET state='active',thread=?,until=?,updated=?
+            WHERE id=(SELECT coalesce(d.interaction,c.event) FROM reminder_cards c
+                LEFT JOIN event_details d ON c.event=d.id WHERE c.id=? AND c.device=?)
+            AND device=? AND expires>? AND state IN ('pending','active')""",
+            (thread, now + 900, now, card, device, device, now),
+        )
+
+
+def reconcile(session):
+    """Backstop for explicit confirmations in a linked chat only."""
+    from . import knowledge
+
+    with knowledge.connection() as db:
+        row = db.execute(
+            """SELECT s.device_id,m.thread,t.text,t.ts FROM sessions s
+            JOIN thread_sessions m ON s.id=m.session JOIN turns t ON t.session_id=s.id
+            WHERE s.id=? AND t.role='user' ORDER BY t.id DESC LIMIT 1""",
+            (session,),
+        ).fetchone()
+    if not row or row["text"].strip().lower().rstrip(".!") not in (
+        "mark this check-in complete",
+        "mark this review complete",
+        "we finished the weekly review",
+    ):
+        return
+    now = time.time()
+    with automations.connection(transaction=True) as db:
+        items = db.execute(
+            """SELECT id FROM invitations WHERE device=? AND thread=?
+            AND state='active' AND expires>? AND updated<=?""",
+            (row["device_id"], row["thread"], now, row["ts"] + 1),
+        ).fetchall()
+        if len(items) == 1:
+            decision(db, items[0][0], row["device_id"], "complete", now)

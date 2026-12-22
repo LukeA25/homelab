@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Awaitable, Callable
 
-from . import jobs, migrations, approvals, automations, calendar_events, calendar_service, context_files, finance, gym, guitar, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
+from . import schedule, jobs, migrations, approvals, automations, calendar_events, calendar_service, context_files, finance, gym, guitar, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
 from .devices import Device
 
 
@@ -289,6 +289,8 @@ HANDLERS: dict[str, Handler] = {
     "correct_memory": _correct_memory,
     "note_observation": _note_observation,
     "list_reminders": _list_reminders,
+    "inspect_schedule": schedule.listing,
+    "change_schedule": schedule.change,
     "change_automation": _change_automation,
     "change_reminder": _change_reminder,
     "record_reminder_plan": _record_reminder_plan,

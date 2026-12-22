@@ -239,6 +239,9 @@ class LiveSession:
             if not text:
                 continue
             sessions.add_turn(self.conv_id, role, text)
+            if role=="user" and getattr(self,"checkin",None):
+                from . import invitations
+                invitations.activate(self.checkin,self.device.id,self.thread)
             if role == "user":
                 self.last_user_text = text
                 await self._settle_approval(text)
@@ -393,6 +396,10 @@ async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=
     sessions.set_live_id(conv_id, live_id)
 
     sess = LiveSession(conv_id, live_id, device)
+    if checkin:
+        from . import invitations
+        sess.checkin = checkin["id"]
+        invitations.activate(sess.checkin,device.id,key)
     sess.thread = key or conv_id
     _ACTIVE[conv_id] = sess
     sess.task = asyncio.create_task(sess.run())

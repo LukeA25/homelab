@@ -198,7 +198,7 @@ https://nova.home.arpa {
 		reverse_proxy assistant:8000
 	}
 
-	@nova_chat path_regexp nova_chat ^/api/v2/(usage|threads(/[a-zA-Z0-9_-]+(/(turns|stream|stop|close))?)?|memory(/[a-zA-Z0-9_-]+(/correct)?)?)$
+	@nova_chat path_regexp nova_chat ^/api/v2/(schedule|usage|threads(/[a-zA-Z0-9_-]+(/(turns|stream|stop|close))?)?|memory(/[a-zA-Z0-9_-]+(/correct)?)?)$
 	handle @nova_chat {
 		reverse_proxy assistant:8000 {
 			flush_interval -1

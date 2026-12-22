@@ -2,6 +2,10 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 4 · local candidate
+
+Extends the existing event queue and Notify outbox with recurring clock rules, manual travel zones, conditional and due-time reasoning, invitation follow-ups and Home schedule inspection. Release the gateway and engine together. Older engines cannot interpret the new event metadata. See [Phase 4 release and recovery](docs/nova/PHASE_4.md).
+
 ## NOVA V2 Phase 3 · local candidate
 
 Adds device-owned voice and text threads, saved-turn recall, Home chat, evidence-backed memory edits, usage reporting, bounded first-audio capture and an offline export importer. The paired gateway and engine require schema and protocol 3. See [Phase 3 recovery and acceptance](docs/nova/PHASE_3.md). Existing Phase 2 services remain live. Automatic association stays disabled after the synthetic quality check.

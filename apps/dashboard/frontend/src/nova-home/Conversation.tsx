@@ -5,6 +5,13 @@ type Turn = { id: number; role: string; text: string };
 type Thread = { id: string; updated: number; checkin?: string };
 type Fact = { id: string; revision: number; text: string; kind: string; ts: string;
   topics: string[]; evidence: {type?:string; evidence?:string}[]; history: {ts:string;text:string}[] };
+type Schedule = {
+  zone:string; fallback:boolean;
+  rules:{id:string; state:string; record:{instruction:string}}[];
+  events:{id:string; title:string; status:string; due:number; handler:string|null; result:string|null}[];
+  outbox:{event:string; status:string}[];
+  interactions:{id:string; topic:string; state:string}[];
+};
 type Usage = { models: Record<string,string>; budget: { month_usd:number; warn_usd:number; limit_usd:number };
   calls: { purpose:string; model:string; calls:number; usd:number; unknown:number; input:number; output:number }[] };
 
@@ -25,7 +32,7 @@ async function api(path: string, body?: object, deletion?: string) {
 
 const when = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 export function Conversation() {
-  const [mode, setMode] = useState<"Text"|"Memory"|"Usage"|null>(null);
+  const [mode, setMode] = useState<"Text"|"Memory"|"Usage"|"Schedule"|null>(null);
   const [thread, setThread] = useState<Thread>();
   const [recent, setRecent] = useState<Thread[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -36,6 +43,7 @@ export function Conversation() {
   const [error, setError] = useState("");
   const [facts, setFacts] = useState<Fact[]>([]);
   const [query, setQuery] = useState("");
+  const [schedule,setSchedule] = useState<Schedule>();
   const [usage, setUsage] = useState<Usage>();
   const [strong, setStrong] = useState(false);
   const [generation, reload] = useState(0);
@@ -141,6 +149,7 @@ export function Conversation() {
       <button onClick={() => open()}>Text</button>
       <button onClick={() => open(true)}>New chat</button>
       <button onClick={() => {setMode("Memory"); search().catch(fail);}}>Memory</button>
+      <button onClick={() => {setMode("Schedule"); setSchedule(undefined); api("schedule").then(setSchedule).catch(fail);}}>Schedule</button>
       <button onClick={() => {setMode("Usage"); api("usage").then(setUsage).catch(fail);}}>Usage</button>
     </div>
     {mode && createPortal(<dialog className="conversation" ref={node => {
@@ -200,6 +209,23 @@ export function Conversation() {
           </article>)}
         </section>
       </>}
+      {mode === "Schedule" && schedule && <section>
+        <p>{schedule.zone}{schedule.fallback ? " · Home fallback" : ""}</p>
+        <h3>Automations</h3>
+        {schedule.rules.map(r=><article key={r.id}>{r.record.instruction} · {r.state}</article>)}
+        {!schedule.rules.length && <p>No standing rules</p>}
+        <h3>Events</h3>
+        {schedule.events.map(e=><article key={e.id}>{e.title} · {e.status}
+          <p>{new Date(e.due*1000).toLocaleString(undefined,{timeZone:schedule.zone})} · {e.handler || "Reminder"} {e.result}</p>
+        </article>)}
+        {!schedule.events.length && <p>No recent events</p>}
+        <h3>Notifications</h3>
+        {schedule.outbox.map(n=><article key={n.event}>{schedule.events.find(e=>e.id===n.event)?.title || n.event} · {n.status}</article>)}
+        {!schedule.outbox.length && <p>No recent notifications</p>}
+        <h3>Check-ins</h3>
+        {schedule.interactions.map(i=><article key={i.id}>{i.topic} · {i.state}</article>)}
+        {!schedule.interactions.length && <p>No recent check-ins</p>}
+      </section>}
       {mode === "Usage" && usage && <section>
         <p>Voice estimate this month · ${usage.budget.month_usd.toFixed(2)}</p>
         <p>Warning at ${usage.budget.warn_usd} · Voice pauses at ${usage.budget.limit_usd}</p>

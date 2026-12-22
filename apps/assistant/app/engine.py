@@ -224,6 +224,12 @@ async def process(job: dict[str, Any]) -> None:
                 outcome = apply(job, result)
         else:
             outcome = apply(job, result)
+        if versions is not None:
+            from . import invitations
+            try:
+                invitations.reconcile(job["id"])
+            except Exception:
+                log.exception("Check-in reconciliation failed")
         log.info("memory pass %s: %d observations", job["id"], outcome["observations"])
         if versions is not None:
             try:
@@ -285,6 +291,27 @@ async def main() -> None:
 
     from . import jobs
     heartbeat = asyncio.create_task(jobs.heartbeat("engine")) if migrations.active() else None
+    async def reasoning_loop():
+        from . import event_runs
+        while not stop.is_set():
+            try:
+                if migrations.active():
+                    await event_runs.tick()
+            except Exception:
+                log.exception("event evaluation failed")
+            await asyncio.sleep(3)
+
+    async def event_loop():
+        while not stop.is_set():
+            try:
+                automations.queue_due()
+                await notifications.release(event_engine.homework_count, nova_config.zone())
+            except Exception:
+                log.exception("event execution failed")
+            await asyncio.sleep(2)
+
+    reasoning_task = asyncio.create_task(reasoning_loop())
+    event_task = asyncio.create_task(event_loop())
     planner_task = asyncio.create_task(plan_loop())
     calendar_task = asyncio.create_task(calendar_events.refresh_loop(stop))
     try:
@@ -293,8 +320,7 @@ async def main() -> None:
                 try:
                     monitoring.settle()
                     await event_engine.tick()
-                    automations.queue_due()
-                    await notifications.release(event_engine.homework_count, nova_config.zone())
+
                 except Exception:
                     log.exception("event poll failed")
                 try:
@@ -311,9 +337,9 @@ async def main() -> None:
         if heartbeat:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
-        for task in (calendar_task, planner_task):
+        for task in (calendar_task, planner_task,event_task,reasoning_task):
             task.cancel()
-        await asyncio.gather(calendar_task, planner_task, return_exceptions=True)
+        await asyncio.gather(calendar_task, planner_task,event_task,reasoning_task, return_exceptions=True)
 
 
 if __name__ == "__main__":

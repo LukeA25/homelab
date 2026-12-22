@@ -12,12 +12,26 @@ def select(device, key=None, *, fresh=False, checkin=None):
             raise ValueError("Threads unavailable")
         return None
     now = time.time()
+    linked = None
+    if checkin:
+        from . import invitations
+        linked = invitations.linked_thread(checkin,device.id)
     with knowledge.connection(write=True) as db:
+        if linked and (not key or key==linked):
+            found = db.execute("UPDATE threads SET checkin=?,updated=? WHERE id=? AND device=?",
+                               (checkin,now,linked,device.id))
+            if found.rowcount:
+                return linked
         if key:
             row = db.execute("SELECT * FROM threads WHERE id=? AND device=?", (key, device.id)).fetchone()
             if not row or checkin != row["checkin"]:
                 raise ValueError("Unknown thread")
             return key
+        if checkin:
+            row = db.execute("SELECT id FROM threads WHERE device=? AND checkin=? ORDER BY updated DESC LIMIT 1",
+                             (device.id,checkin)).fetchone()
+            if row:
+                return row[0]
         if not fresh:
             row = db.execute("""SELECT id FROM threads WHERE device=? AND updated>=?
                 AND checkin IS ? ORDER BY updated DESC LIMIT 1""", (device.id, now-900, checkin)).fetchone()

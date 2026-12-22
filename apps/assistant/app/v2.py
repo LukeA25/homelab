@@ -174,3 +174,13 @@ async def cancel(key: str, body: Revision, device=Depends(principal),
 async def resolve(key: str, body: Resolution, device=Depends(principal),
                   idempotency_key: str = Header(min_length=1, max_length=128)):
     return await decide(device, key, body, idempotency_key, "resolve")
+
+
+@router.get("/schedule")
+def schedule_view(device=Depends(principal)):
+    from . import automations, notifications, schedule
+    if not device.allows("nova.automations") or not device.allows("app.home"):
+        raise HTTPException(403, "Schedule access required")
+    with automations.connection(transaction=True) as db:
+        notifications.schema(db)
+        return schedule.inspect(db,device.id)

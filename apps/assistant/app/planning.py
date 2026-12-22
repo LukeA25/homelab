@@ -57,7 +57,7 @@ def location(body: Transition, device=Depends(require("events.location"))):
                    (device.id, body.place, body.transition, observed, changed))
         if changed:
             signals.record(db, device, "location", f"{device.id}:{body.place}:{observed}", observed, now,
-                           transition=body.transition)
+                           transition=body.transition, place=body.place)
         db.commit()
     return {"status": "recorded" if changed else "refreshed"}
 
