@@ -163,6 +163,7 @@ def test_upgrade_phase_one_without_reimport():
     migrations.apply()
     key = automations.change_rule(dict(action="add", instruction="Preserve"), SimpleNamespace(user_text="test"))["id"]
     with store.connect("events.db") as db:
+        remove_planning_schema(db)
         db.execute("DROP TABLE push_primary")
         db.execute("DELETE FROM schema_migrations WHERE version=2")
     migrations.marker().write_text('{"version":1,"state":"active"}')
@@ -172,3 +173,29 @@ def test_upgrade_phase_one_without_reimport():
     migrations.apply()
     migrations.verify()
     assert automations.read()[key]["instruction"] == "Preserve"
+
+
+def remove_planning_schema(db):
+    from app import schema4
+    import re
+    for table in reversed(re.findall(r"CREATE TABLE (\w+)", schema4.SQL)):
+        db.execute(f"DROP TABLE {table}")
+    db.execute("DELETE FROM schema_migrations WHERE version=4")
+
+
+def test_resume_planning_upgrade(monkeypatch):
+    migrations.apply()
+    with store.connect("events.db") as db:
+        remove_planning_schema(db)
+    migrations.marker().write_text('{"version":3,"state":"active"}')
+    original = migrations.upgrade_planning
+    def interrupted(db):
+        original(db)
+        raise InterruptedError
+    monkeypatch.setattr(migrations, "upgrade_planning", interrupted)
+    with pytest.raises(InterruptedError):
+        migrations.apply()
+    monkeypatch.setattr(migrations, "upgrade_planning", original)
+    migrations.apply()
+    migrations.apply()
+    migrations.verify()

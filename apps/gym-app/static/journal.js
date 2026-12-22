@@ -23,6 +23,21 @@ let book = JSON.parse(localStorage.getItem(storage) || '{"events":[],"revision":
 let tab = 'Train', routine = Object.keys(rules.templates)[0], minutes = '45', exercise = '';
 let coachReply=null, coachBusy=false, reports=[];
 let syncing = false, conflict = false;
+let centralGoal = null;
+async function refreshProgress(){
+  if(location.hostname!=='nova.home.arpa')return;
+  try {
+    const response=await fetch('../api/v2/gym-progress',{cache:'no-store',redirect:'error'});
+    if(!response.ok)return;
+    centralGoal=(await response.json()).goal;
+    const label=main.querySelector('.attendance strong');
+    if(label && centralGoal)label.textContent=attendanceLabel();
+  }catch{ /* Journal sync stays available offline. */ }
+}
+function attendanceLabel(){
+  return centralGoal.confirmed+' / '+centralGoal.target+(centralGoal.synced?'':' (last sync)');
+}
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date = time => new Date(time).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 const clock = ms => [Math.floor(Math.max(0,ms)/60000),String(Math.floor(Math.max(0,ms)/1000)%60).padStart(2,'0')].join(':');
@@ -81,6 +96,7 @@ async function sync(){
       if(rewritten || remote.length+pending.length!==boundary)render();
     }
     status.textContent='Saved to journal';
+    if(!active())void refreshProgress();
   }catch(e){
     if(e instanceof JournalConflict){
       conflict=e.message;
@@ -165,7 +181,7 @@ function weeklyAttendance(history){
    const description=day.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})+', '+count+' completed';
    days+='<li class="'+(count?'trained':'')+'" '+(current?'aria-current="date"':'')+'><span class="visually-hidden">'+esc(description)+'</span><span aria-hidden="true">'+(current?'Today':esc(day.toLocaleDateString(undefined,{weekday:'short'})))+'</span><b aria-hidden="true">'+day.getDate()+'</b></li>';
  }
- return '<section class="attendance"><h1>This week</h1><p><strong>'+completed+' / '+(latest('goal')?.target||rules.weeklyTarget)+'</strong> workouts completed</p><ol aria-label="Weekly attendance">'+days+'</ol></section>';
+ return '<section class="attendance"><h1>This week</h1><p><strong>'+(centralGoal?attendanceLabel():completed+' / '+(latest('goal')?.target||rules.weeklyTarget))+'</strong> workouts completed</p><ol aria-label="Weekly attendance">'+days+'</ol></section>';
 }
 
 function workoutPreview(){
@@ -420,7 +436,20 @@ document.addEventListener('click',event=>{
    coachReply=null;append('template',{...proposal,archived:false});
  }
  if(id==='approve-goal' && coachReply?.weekly_target){
-   const target=coachReply.weekly_target;coachReply=null;append('goal',{target});
+   const target=coachReply.weekly_target;
+   if(location.hostname==='nova.home.arpa'){
+     if(!centralGoal){status.textContent='Check your goal in NOVA Home first.';return}
+     const monday=new Date(centralGoal.last+'T12:00:00Z');
+     monday.setUTCDate(monday.getUTCDate()+1);
+     fetch('../api/v2/plan/change_plan',{method:'POST',redirect:'error',
+       headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+       body:JSON.stringify({action:'target',id:centralGoal.id,revision:centralGoal.revision,
+         target,day:monday.toISOString().slice(0,10)})}).then(response=>{
+       if(!response.ok)throw Error();
+       coachReply=null;render();status.textContent='Target updated for next week';
+       void refreshProgress();
+     }).catch(()=>{status.textContent='Check the latest target in NOVA Home.'});
+   }else{coachReply=null;append('goal',{target})}
  }
  if(id==='dismiss'){coachReply=null;render()}
  if(id?.startsWith('remove-window-') && confirm('Remove this training window?')){

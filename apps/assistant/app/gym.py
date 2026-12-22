@@ -20,6 +20,9 @@ async def weekly_review():
 
 
 async def goals():
+    central = await progress()
+    if central:
+        return {"goals":[dict(central,completed=central["confirmed"])]}
     return await _read("goals")
 
 
@@ -49,3 +52,63 @@ async def journal(args, ctx):
             return {"ok": False, "error": "Journal rejected entry. Check activity before retrying."}
         response.raise_for_status()
         return {"id": key, "revision": response.json()["revision"]}
+
+
+def import_visits(db, sessions, goal, now):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from uuid import uuid4
+
+    zone = ZoneInfo(goal["zone"])
+    for session in sessions:
+        source = "gym:" + session["id"]
+        day = datetime.fromtimestamp(session["at"]/1000,zone).date().isoformat()
+        prior = db.execute("SELECT * FROM activities WHERE source=?",(source,)).fetchone()
+        if prior:
+            if prior["withdrawn"] == session["eligible"]:
+                db.execute("UPDATE activities SET withdrawn=?,revision=revision+1 WHERE id=?",
+                           (int(not session["eligible"]),prior["id"]))
+            key = prior["id"]
+        elif session["eligible"]:
+            candidates = db.execute("""SELECT a.id FROM activities a JOIN activity_goals ag ON a.id=ag.activity
+                WHERE ag.goal=? AND a.day=? AND a.source IS NULL AND a.withdrawn=0""",
+                (goal["id"],day)).fetchall()
+            if len(candidates)==1:
+                key=candidates[0][0]
+                db.execute("UPDATE activities SET source=?,confidence='confirmed',revision=revision+1 WHERE id=?",
+                           (source,key))
+            elif candidates:
+                continue
+            else:
+                key=uuid4().hex
+                db.execute("""INSERT INTO activities(id,title,day,amount,unit,confidence,revision,source,recorded)
+                           VALUES(?,'Gym workout',?,1,'visit','confirmed',1,?,?)""",(key,day,source,now))
+        else:
+            continue
+        db.execute("INSERT OR IGNORE INTO activity_goals VALUES(?,?)",(key,goal["id"]))
+
+
+async def progress():
+    import time
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from . import automations, goals as scoring, migrations
+    if not migrations.active():
+        return None
+    with automations.connection() as db:
+        goal = db.execute("SELECT * FROM goals WHERE source='gym' AND archived=0").fetchone()
+    if not goal:
+        return None
+    try:
+        snapshot = await _read("attendance")
+    except httpx.HTTPError:
+        snapshot = {}
+    with automations.connection(transaction=True) as db:
+        current = db.execute("SELECT * FROM goals WHERE source='gym' AND archived=0").fetchone()
+        if not current or current["id"]!=goal["id"]:
+            return None
+        synced = "sessions" in snapshot
+        if synced:
+            import_visits(db,snapshot["sessions"],current,time.time())
+        on=datetime.now(ZoneInfo(current["zone"])).date()
+        return dict(scoring.progress(db,current,on),synced=synced)

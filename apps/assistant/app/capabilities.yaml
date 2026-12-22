@@ -578,6 +578,7 @@ capabilities:
         title: {type: string, minLength: 1, maxLength: 300}
         start: {type: string, minLength: 10, maxLength: 35, description: ISO date for an all-day event or ISO date-time with a timezone offset.}
         end: {type: string, minLength: 10, maxLength: 35, description: Exclusive ISO date for an all-day event or ISO date-time with a timezone offset.}
+        location: {type: string, maxLength: 300}
       required: [calendar, title, start, end]
       additionalProperties: false
 
@@ -784,11 +785,14 @@ capabilities:
     policy: approval
     effect: write
     summary: Edit one nonrecurring personal event after approval.
-    description: Search first. Supply exact original title, calendar and times. Use ISO offsets or all-day dates with exclusive end. Exclude meetings and recurring events. Search again after unknown outcomes.
+    description: Search first. Supply exact original title, calendar and times. Use ISO offsets or all-day dates with exclusive end. Exclude meetings. For one recurrence supply uid, instance and etag from live search. Search again after unknown outcomes.
     read_back: "Edit {title} on {calendar} from {start} to {end} to {new_title} from {new_start} to {new_end}?"
     parameters:
       type: object
       properties:
+        uid: {type: string, maxLength: 512}
+        instance: {type: string, maxLength: 64}
+        etag: {type: string, maxLength: 300}
         calendar: {type: string, minLength: 1, maxLength: 200}
         title: {type: string, minLength: 1, maxLength: 300}
         start: {type: string, minLength: 1, maxLength: 35}
@@ -805,11 +809,14 @@ capabilities:
     policy: approval
     effect: write
     summary: Cancel one nonrecurring personal event after approval.
-    description: Search first. Supply exact original title, calendar and times. Use ISO offsets or all-day dates with exclusive end. Exclude meetings and recurring events. Search again after unknown outcomes.
+    description: Search first. Supply exact original title, calendar and times. Use ISO offsets or all-day dates with exclusive end. Exclude meetings. For one recurrence supply uid, instance and etag from live search. Search again after unknown outcomes.
     read_back: "Cancel {title} on {calendar} from {start} to {end}?"
     parameters:
       type: object
       properties:
+        uid: {type: string, maxLength: 512}
+        instance: {type: string, maxLength: 64}
+        etag: {type: string, maxLength: 300}
         calendar: {type: string, minLength: 1, maxLength: 200}
         title: {type: string, minLength: 1, maxLength: 300}
         start: {type: string, minLength: 1, maxLength: 35}
@@ -1043,4 +1050,211 @@ capabilities:
         mode: {type: string, enum: [reminder, conversation, question]}
         follow_minutes: {type: integer, minimum: 1, maximum: 1440}
       required: [action]
+      additionalProperties: false
+
+  - name: inspect_plan
+    app: planning
+    scope: planning.read
+    policy: automatic
+    effect: read
+    summary: Read goals, progress, actual activity, tasks and permitted assignments.
+    description: Read current or historical goal progress, tasks and activity. Use the returned IDs and revisions when editing. Missing evidence is unknown.
+    parameters:
+      type: object
+      properties:
+        day: {type: string, maxLength: 10}
+      additionalProperties: false
+
+  - name: change_plan
+    app: planning
+    scope: planning.write
+    policy: automatic
+    effect: write
+    summary: Track goals, activities and personal tasks.
+    description: >-
+      For an explicit request create a goal (title, metric, cadence, target, unit for quantity, source gym only for attendance),
+      task (title, optional day, deadline, minutes or remind_at), or record actual activity (goals array of IDs, amount in goal units).
+      Use ID and revision for edits. Target changes require a future period start day. Pause uses day and through inclusive.
+      Use separate only for a confirmed additional workout. Complete and reopen refer to personal tasks only.
+      Never mark a scheduled event as an actual activity without evidence. Use YYYY-MM-DD dates and ISO instants with offsets.
+    parameters:
+      type: object
+      properties:
+        action: {type: string, enum: [goal, rename, target, pause, resume, record, correct, task, edit, backlog, complete, reopen]}
+        id: {type: string, maxLength: 64}
+        revision: {type: integer, minimum: 1}
+        title: {type: string, minLength: 1, maxLength: 200}
+        detail: {type: string, maxLength: 1000}
+        day: {type: string, maxLength: 10}
+        through: {type: string, maxLength: 10}
+        deadline: {type: string, maxLength: 40}
+        minutes: {type: integer, minimum: 1, maximum: 525600}
+        priority: {type: string, maxLength: 80}
+        remind_at: {type: string, maxLength: 40}
+        commitment: {type: string, maxLength: 64, description: Move this reminder with the selected commitment.}
+        metric: {type: string, enum: [boolean, frequency, quantity, duration, milestone]}
+        cadence: {type: string, enum: [day, week, lifetime]}
+        unit: {type: string, minLength: 1, maxLength: 40}
+        target: {type: number, minimum: 0.000001}
+        goals: {type: array, maxItems: 20, items: {type: string, maxLength: 64}}
+        amount: {type: number, minimum: 0.000001}
+        confidence: {type: string, enum: [confirmed, tentative]}
+        source: {type: string, enum: [gym]}
+        separate: {type: boolean}
+      required: [action]
+      additionalProperties: false
+
+  - name: archive_goal
+    app: planning
+    scope: planning.write
+    policy: approval
+    effect: write
+    summary: Archive a goal and retain history.
+    description: Archive an existing goal after reading its ID and revision.
+    read_back: "Archive goal {id} at revision {revision}?"
+    parameters:
+      type: object
+      properties:
+        id: {type: string, maxLength: 64}
+        revision: {type: integer, minimum: 1}
+      required: [id, revision]
+      additionalProperties: false
+
+  - name: find_free_time
+    app: planning
+    scope: planning.read
+    policy: automatic
+    effect: read
+    summary: Find free time with travel and preparation.
+    description: Use explicit preparation and one-way travel minutes, asking if unknown. Return feasible calendar intervals. Optional after is a commitment ID. Offer options and respect fixed commitments.
+    parameters:
+      type: object
+      properties:
+        start: {type: string, maxLength: 40}
+        end: {type: string, maxLength: 40}
+        minutes: {type: integer, minimum: 1, maximum: 1440}
+        prep: {type: integer, minimum: 0, maximum: 1440}
+        travel: {type: integer, minimum: 0, maximum: 1440}
+        after: {type: string, maxLength: 64}
+      required: [start, end, minutes, prep, travel]
+      additionalProperties: false
+
+  - name: calendar_direct
+    app: calendar
+    scope: calendar.write
+    policy: automatic
+    effect: write
+    summary: Carry out direct single-event requests on selected calendars.
+    description: Only for an explicit create or individual edit naming the title and calendar. Require exact uid, etag and instance from live search for edits. Otherwise use the approval path. Never retry an uncertain result without checking.
+    parameters:
+      type: object
+      properties:
+        operation: {type: string, enum: [create, edit]}
+        calendar: {type: string, minLength: 1, maxLength: 200}
+        title: {type: string, minLength: 1, maxLength: 300}
+        start: {type: string, maxLength: 40}
+        end: {type: string, maxLength: 40}
+        location: {type: string, maxLength: 300}
+        uid: {type: string, maxLength: 512}
+        etag: {type: string, maxLength: 300}
+        instance: {type: string, maxLength: 64}
+        new_title: {type: string, minLength: 1, maxLength: 300}
+        new_start: {type: string, maxLength: 40}
+        new_end: {type: string, maxLength: 40}
+      required: [operation, calendar, title, start, end]
+      additionalProperties: false
+
+  - name: calendar_series_create
+    app: calendar
+    scope: calendar.write
+    policy: approval
+    effect: write
+    summary: Create a recurring calendar event.
+    description: Create a series using the home timezone for timed recurrence. Get approval for the whole series.
+    read_back: "Create {title} in {calendar} from {start} to {end}, repeating {frequency} at interval {interval}?"
+    parameters:
+      type: object
+      properties:
+        calendar: {type: string, minLength: 1, maxLength: 200}
+        title: {type: string, minLength: 1, maxLength: 300}
+        start: {type: string, maxLength: 40}
+        end: {type: string, maxLength: 40}
+        frequency: {type: string, enum: [daily, weekly, monthly, yearly]}
+        interval: {type: integer, minimum: 1, maximum: 120}
+      required: [calendar, title, start, end, frequency, interval]
+      additionalProperties: false
+
+  - name: calendar_series_change
+    app: calendar
+    scope: calendar.write
+    policy: approval
+    effect: write
+    summary: Change or cancel a whole recurring series.
+    description: Use master times and live UID and ETag. For cancellation copy original values to new fields. Use calendar_edit or calendar_cancel for one date.
+    read_back: "{operation} the whole series {title} in {calendar} from {start} to {end}. Proposed details are {new_title}, {new_start} to {new_end}."
+    parameters:
+      type: object
+      properties:
+        operation: {type: string, enum: [edit, cancel]}
+        calendar: {type: string, minLength: 1, maxLength: 200}
+        title: {type: string, minLength: 1, maxLength: 300}
+        start: {type: string, maxLength: 40}
+        end: {type: string, maxLength: 40}
+        uid: {type: string, minLength: 1, maxLength: 512}
+        etag: {type: string, minLength: 1, maxLength: 300}
+        new_title: {type: string, minLength: 1, maxLength: 300}
+        new_start: {type: string, maxLength: 40}
+        new_end: {type: string, maxLength: 40}
+      required: [operation, calendar, title, start, end, uid, etag, new_title, new_start, new_end]
+      additionalProperties: false
+
+  - name: inspect_wake
+    app: home
+    scope: home.scenes
+    policy: automatic
+    effect: read
+    summary: Read the bedroom TV and light wake schedule.
+    description: Check a specific home date and weekly wake times.
+    parameters:
+      type: object
+      properties:
+        day: {type: string, maxLength: 10}
+      required: [day]
+      additionalProperties: false
+
+  - name: change_wake
+    app: home
+    scope: home.scenes
+    policy: approval
+    effect: write
+    summary: Change a dated or weekly wake schedule with approval.
+    description: Use once for a dated exception or weekday for a standing change. Only change when requested. Use home HH:MM or off.
+    read_back: "Set bedroom lights and TV wake to {time} home time for {day}, scope {scope}?"
+    parameters:
+      type: object
+      properties:
+        day: {type: string, maxLength: 10}
+        time: {type: string, maxLength: 5}
+        scope: {type: string, enum: [once, weekday]}
+      required: [day, time, scope]
+      additionalProperties: false
+
+  - name: link_wake
+    app: home
+    scope: home.scenes
+    policy: approval
+    effect: write
+    summary: Authorize or revoke a wake adjustment for a specific class cancellation.
+    description: Link one identified commitment from inspect_plan to a specific dated wake time if confirmed cancelled. Use unlink to revoke.
+    read_back: "{action} the bedroom TV and light wake at {time} home time on {day} if {title} is cancelled?"
+    parameters:
+      type: object
+      properties:
+        action: {type: string, enum: [link, unlink]}
+        id: {type: string, maxLength: 64}
+        title: {type: string, maxLength: 300}
+        revision: {type: integer, minimum: 1}
+        day: {type: string, maxLength: 10}
+        time: {type: string, maxLength: 5}
+      required: [action, id, title, revision, day, time]
       additionalProperties: false

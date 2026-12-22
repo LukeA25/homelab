@@ -1,3 +1,4 @@
+import { Planner } from "./Planner";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -166,6 +167,7 @@ export function Conversation() {
 
   return <>
     <div className="conversation-bar">
+      <Planner />
       <button onClick={() => open()}>Text</button>
       <button onClick={() => open(true)}>New chat</button>
       <button onClick={() => {setMode("Memory"); search().catch(fail);}}>Memory</button>

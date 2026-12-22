@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable
 
 from . import schedule, jobs, migrations, approvals, automations, calendar_events, calendar_service, context_files, finance, gym, guitar, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
 from .devices import Device
+from . import availability, wake
 
 
 @dataclass
@@ -238,7 +239,24 @@ async def _close_session(args, ctx):
     return {"status": "close_after_reply", "instruction": "Say a brief goodbye once and stop."}
 
 
+async def _inspect_plan(args, ctx):
+    from . import agenda
+    return await agenda.inspect(args,ctx)
+
+
+async def _change_plan(args,ctx):
+    from . import agenda
+    return await agenda.change(args,ctx)
+
+
 HANDLERS: dict[str, Handler] = {
+    "inspect_wake": wake.read,
+    "change_wake": wake.change,
+    "link_wake": wake.link,
+    "find_free_time": availability.find,
+    "inspect_plan": _inspect_plan,
+    "change_plan": _change_plan,
+    "archive_goal": lambda args,ctx: _change_plan(dict(args,action="archive"),ctx),
     "close_session": _close_session,
     "finance_budget": finance.ledger("budget"),
     "finance_categories": finance.ledger("categories"),
@@ -287,6 +305,9 @@ HANDLERS: dict[str, Handler] = {
     "calendar_edit": calendar_service.approved_revision("edit"),
     "calendar_cancel": calendar_service.approved_revision("cancel"),
     "calendar_create": calendar_service.create_event,
+    "calendar_direct": calendar_service.direct,
+    "calendar_series_create": calendar_service.create_event,
+    "calendar_series_change": calendar_service.series_change,
     "learning_goals": planning.learning_goals,
     "recent_place_events": planning.recent_places,
     "worker_job": _worker_job,

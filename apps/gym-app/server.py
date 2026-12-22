@@ -178,12 +178,14 @@ class Handler(SimpleHTTPRequestHandler):
             with closing(sqlite3.connect(DB)) as db, db:
                 db.execute("select revision from events limit 1").fetchone()
             return self.reply(200,{"ok":True})
-        if self.path in {"/api/reviews", "/api/nova/review", "/api/nova/goals"}:
+        if self.path in {"/api/reviews", "/api/nova/review", "/api/nova/goals", "/api/nova/attendance"}:
             if self.path.startswith("/api/nova"):
                 token = os.getenv("GYM_NOVA_TOKEN")
                 if not token or not hmac.compare_digest(self.headers.get("Authorization",""), "Bearer " + token):
                     return self.reply(403,{})
             with closing(sqlite3.connect(DB)) as db, db:
+                if self.path == "/api/nova/attendance":
+                    return self.reply(200, reviews.attendance(reviews.read_events(db)))
                 if self.path == "/api/nova/goals":
                     return self.reply(200,reviews.goals(reviews.read_events(db),dt.datetime.now(reviews.ZONE)))
                 reports = [json.loads(r[0]) for r in db.execute("select report from reviews order by period desc limit 52")]

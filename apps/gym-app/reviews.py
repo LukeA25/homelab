@@ -190,3 +190,30 @@ def goals(events, now):
     return {"goals":[{"id":"weekly-attendance","source":"gym","title":"Weekly gym attendance",
                       "target":current["weekly_target"],"completed":week["workouts"],
                       "starts_at":monday.isoformat(),"ends_at":(monday+dt.timedelta(days=7)).isoformat()}]}
+
+
+def attendance(events):
+    """Minimal, correction-aware projection for NOVA, without exercise details."""
+    starts = {}
+    finished = set()
+    sets = {}
+    for event in events:
+        kind = event["kind"]
+        if kind == "start":
+            starts[event["session"]] = event["at"]
+        elif kind == "finish":
+            finished.add(event["session"])
+        elif kind == "set":
+            sets[event["id"]] = event.copy()
+        elif kind == "undo":
+            sets.pop(event["target"], None)
+        elif kind == "correct" and event["target"] in sets:
+            entry = sets[event["target"]]
+            for key in ("reps","warm"):
+                if key in event:
+                    entry[key] = event[key]
+    valid = {e["session"] for e in sets.values() if e["reps"]>0 and not e["warm"]}
+    return {"revision":len(events),
+            "targets":[{k:e[k] for k in ("id","target","at")} for e in events if e["kind"]=="goal"],
+            "sessions":[{"id":key,"at":at,"eligible":key in valid}
+        for key,at in starts.items() if key in finished]}

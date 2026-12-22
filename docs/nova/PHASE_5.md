@@ -11,7 +11,7 @@ Planning only. Phase 5 depends on Phases 2 and 4. Follow [the specification](../
 ## Decisions and tradeoffs
 
 - Luke selected events.db for planning. Task completion, reminder cancellation and local outbox changes can commit together. A separate store would isolate reports but require crash reconciliation. Index source keys, dates, active statuses and links. Bound reads, keep network calls outside transactions and measure scheduler delays during chart queries.
-- Luke wants partially paused weeks excused. Show the original target, actual count and an excused label. Exclude them from pass/fail and streak penalties. Use Monday weeks like Gym, record the period zone and preserve historical boundaries. Default target edits to the next period with an explicit effective date. The Gym default is four visits. Treat four as a proposed target until Luke confirms adoption or a recovered explicit goal event supplies a target.
+- Luke wants partially paused weeks excused. Show the original target, actual count and an excused label. Exclude them from pass/fail and streak penalties. Use Monday weeks like Gym, record the period zone and preserve historical boundaries. Default target edits to the next period with an explicit effective date. The Gym default is four visits. Luke confirmed adoption on December 22. The live Gym journal holds the explicit four-visit target.
 - Luke permits direct requested creates and individual edits on selected calendars. Keep per-change approval elsewhere and always for cancellations and series changes. Select calendars by stable provider identity with an initially empty allowlist. Choose a disposable writable calendar before live tests. Selecting a calendar grants no autonomous planning authority.
 - Luke permits automatic wake adjustments only for explicitly linked and authorized routines. Store the source, permitted change, bounds, zone, expiry and revocation. A cancellation alone supplies no new wake time. Ask if the authorization lacks an offset or exact time.
 - Proposed Gym integration uses incremental reads through the existing protected adapter. This avoids making mobile sync depend on NOVA availability at the cost of a small import delay. Show last sync and refresh on demand. Proposed calendar sync uses bounded polling with a persisted cursor and periodic full reconciliation. Prefer a provider sync token where verified. Polling adds latency, so refresh before a consequential change.
@@ -110,3 +110,24 @@ Build Goals & Habits and Tasks & Reminders in apps/dashboard/frontend/src/nova-h
 3. Before live migration, confirm independent access and active conversations. Retain image IDs, configuration, routes and a fresh encrypted, quiesced NOVA and Gym checkpoint. Verify isolated decryption, integrity, foreign keys and counts. Hold scheduler and integration writers, stop gateway writes and apply offline migration. Start the matched gateway and held engine, verify marker, schema, revision, registry, scope denials and existing features. Stage Gym, dashboard and validated Caddy routes. Release one writer per feature after shadow comparisons. Monitor due reminders, provider conflicts and duplicate submissions.
 4. On integrity failure, unexpected writes, doubled counts or a voice regression, hold new writers and preserve post-cutover state. Prefer disabling individual features on the compatible pair. For schema rollback restore the matched marker, databases, images and routes together after reconciling intervening entries. Check provider state, submitted pushes, Gym IDs and wake claims before resuming. Verify voice, text, Home, approvals, reminders, Gym logging and readiness.
 5. Record before/after counts, actual commands, results, deploy revision, performance and phone/laptop evidence separately in the ledger by milestone. Stop at the Phase 5 gate until app and NOVA goal totals agree, tasks persist through live operations, safe two-way calendar sync passes and the timeline distinguishes actual activity from plans. Review unresolved items with Luke before Phase 6.
+
+## Staged implementation notes · December 22
+
+The aggregate gateway read is GET /api/v2/plan. Home sends authenticated changes through POST /api/v2/plan/{change_plan|change_schedule|archive_goal} and existing dispatch policy. Gym reads GET /api/v2/gym-progress. The TV uses /api/v2/tv-wake for a durable daily claim. Keep the old TV bundle on the prior release until the new route is verified. Never run two wake timers.
+
+After the offline upgrade and before releasing interactive writes, verify Gym serves /api/nova/attendance and the selected primary device still has Gym read and planning read/write. Run the following in the gateway container, compare source IDs, dates and counts with Gym and repeat to verify idempotence.
+
+    python -m app.phase5_setup --gym
+
+The engine command below pins the five approved calendar names to unique resource hashes. Leave it unrun until ready for direct writes. Preserve calendar/direct.json with the checkpoint and remove the grant on rollback if it was newly introduced. Tests must use a separate disposable calendar named by Luke. None has been designated.
+
+    python -m app.phase5_setup --direct-calendars Spiritual Personal Work School 'BYX Brotherhood'
+
+A missing instance retains its links and blocks affected free-time suggestions until resolved. A confirmed cancellation can adjust an explicitly authorized linked date. Calendar writes record intent in calendar_operations before submission. On pending operations, hold retries and compare provider UID, version, exceptions and local links before resolving. Confirmed records indicate provider success only. Do not clear the table to retry. Series edits with existing exceptions fail closed.
+
+### Remaining before gate review
+
+- Replace the bounded seven-day refresh with coverage for tracked items outside the window. Complete provider deletion verification, recovery for unresolved writes and independent local application tracking. Validate iCloud ETags, recurring exceptions and both directions of edits on the disposable calendar.
+- Import Gym on demand in this build. Verify ongoing corrections and cross-app totals on the matched release. Exercise Homework and task cancellation during actual delivery, and measure performance under the baseline workload.
+- Window suggestions use calendar coverage, duration, buffers and a prerequisite. Verify richer planning with multiple dependencies and preferences. Check personal-choice wording through both conversation modes.
+- Test TV authentication, competing obligations, offline behavior and recovery before enabling wake changes. A disconnected TV cannot obtain a new claim. Complete device acceptance and rollback checks listed above.

@@ -269,3 +269,11 @@ body.nova-home-page {
 .conversation summary { cursor:pointer; color:var(--muted); padding:10px 0; }
 .conversation [role=alert] { color: var(--amber); }
 .conversation button:disabled { opacity: .5; }
+.planner fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.planner form { flex-wrap: wrap; margin: 10px 0; }
+.planner label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.planner input, .planner select, .planner label { max-width: 100%; }
+.planner button { margin: 3px 4px 3px 0; }
+.planner h3 { margin: 20px 0 8px; font-size: 1rem; }
+.planner progress { width: 100%; accent-color: var(--mint); }
+.planner a { color: var(--mint); }

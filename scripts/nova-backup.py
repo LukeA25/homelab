@@ -59,9 +59,12 @@ def snapshot(source, target, *, databases_only=False):
         shutil.copytree(source / name, target / name, ignore=shutil.ignore_patterns("*.lock"))
     marker = source / "nova-release.json"
     if marker.exists():
-        if json.loads(marker.read_text()) not in [{"state": "active", "version": v} for v in (1, 2, 3)]:
+        if json.loads(marker.read_text()) not in [{"state": "active", "version": v} for v in (1, 2, 3, 4)]:
             raise ValueError("Incomplete or unsupported cutover")
         shutil.copyfile(marker, target / marker.name)
+    if (source / "calendar/direct.json").is_file():
+        (target / "calendar").mkdir()
+        shutil.copyfile(source / "calendar/direct.json",target / "calendar/direct.json")
     for name in FILES[:2]:
         if (source / name).exists():
             shutil.copyfile(source / name, target / name)
@@ -82,6 +85,10 @@ def rehearse(saved, restored):
             version = json.loads((saved / "nova-release.json").read_text())["version"]
             if version >= 2 and name == "events.db":
                 required += ("push_primary", "reminder_cards")
+            if version >= 4 and name == "events.db":
+                required += ("planning_imports", "goals", "goal_versions", "goal_pauses", "activities", "activity_goals",
+                             "activity_corrections", "tasks", "reminder_links", "planning_receipts",
+                             "commitments", "calendar_sync", "calendar_operations", "wake_rules", "wake_overrides")
             if version >= 3 and name == "conversations.db":
                 required += ("threads", "thread_sessions", "chat_requests", "model_usage", "session_summaries")
         counts = validate(saved / name, required)

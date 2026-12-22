@@ -198,6 +198,11 @@ https://nova.home.arpa {
 		reverse_proxy assistant:8000
 	}
 
+	@nova_plan path /api/v2/gym-progress /api/v2/plan /api/v2/plan/change_plan /api/v2/plan/change_schedule /api/v2/plan/archive_goal
+	handle @nova_plan {
+		reverse_proxy assistant:8000
+	}
+
 	@nova_chat path_regexp nova_chat ^/api/v2/(schedule|usage|threads(/[a-zA-Z0-9_-]+(/(turns|stream|stop|close))?)?|memory(/[a-zA-Z0-9_-]+(/correct)?)?)$
 	handle @nova_chat {
 		reverse_proxy assistant:8000 {

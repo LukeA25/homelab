@@ -25,6 +25,16 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(server.append(second, 0), (200, 1))
         self.assertEqual(server.append(third, 1), (200, 2))
 
+
+    def test_recovery_rolls_back_invalid_tail(self):
+        import sqlite3
+        from contextlib import closing
+        sid=str(uuid.uuid4())
+        start={"kind":"start","session":sid,"id":sid}
+        assert server.append_batch([start,dict(start,id=str(uuid.uuid4()))],0)[0]==422
+        with closing(sqlite3.connect(server.DB)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0],0)
+
     def test_retry_after_restart(self):
         event = {"id": str(uuid.uuid4()), "kind": "weight","load":150}
         self.assertEqual(server.append(event, 0), (201, 1))

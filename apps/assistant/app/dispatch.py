@@ -81,7 +81,9 @@ async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
         )
         return {"ok": False, "error": "No confirmed result", "status": "outcome_unknown"}
     ok = not (isinstance(result, dict) and result.get("ok") is False)
-    audit_result = {"status": result["status"]} if name.startswith("calendar_") else result
+    audit_result = result
+    if name.startswith("calendar_") or name in {"inspect_plan", "change_plan", "archive_goal", "find_free_time"}:
+        audit_result = {"status": result.get("status", "ok" if ok else "failed")}
     audit.operation(
         "tool_call", tool=name, args=args, ok=ok, result=audit_result,
         approval_id=ctx.approval_id, duration_ms=int((time.monotonic() - started) * 1000),

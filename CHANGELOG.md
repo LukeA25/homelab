@@ -6,6 +6,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 Gym uses retained event counts after maintenance merges and validates offline recovery batches atomically. Journal merges now require explicit maintenance. Preserve the phone outbox and server backup during recovery.
 
+The staged Phase 5 release upgrades events.db to schema 4 and adds Home planning, linked tasks and reminders, Gym attendance import, calendar projections, conditional calendar changes and dated TV wake claims. Release the gateway and engine together with Gym, dashboard and Caddy. Follow docs/nova/PHASE_5.md before enabling writers. The Gym sync repair can run independently.
+
 ## NOVA V2 Phase 4
 
 NOVA Home now closes the current voice or text window after a final reply or prolonged inactivity. The scoped close_session tool accepts clear sign-offs and preserves conversation history. New speech cancels a pending farewell. Text keeps unsent drafts open.
