@@ -236,7 +236,7 @@ def test_phase_three_live_resume_payload(fake):
 def test_checkin_opening_starts_once_after_voice_connects(fake):
     from datetime import UTC, datetime, timedelta
 
-    from app import automations, migrations, notifications
+    from app import automations, invitations, migrations, notifications
 
     migrations.apply()
     due = datetime.now(UTC) + timedelta(minutes=15)
@@ -244,6 +244,7 @@ def test_checkin_opening_starts_once_after_voice_connects(fake):
     with automations.connection(transaction=True) as db:
         notifications.schema(db)
         automations.insert(db, "test-invite", None, due, "Planning", "Review the weekend plan", "conversation")
+        invitations.submitted(db, "test-invite", PHONE.id, due.timestamp() - 900)
         db.execute("INSERT INTO reminder_cards(id,event,device,expires) VALUES(?,?,?,?)",
                    (card, "test-invite", PHONE.id, due.timestamp()))
 
@@ -258,6 +259,15 @@ def test_checkin_opening_starts_once_after_voice_connects(fake):
         assert await live.open_checkin(out["conversation_id"], PHONE)
         assert not await live.open_checkin(out["conversation_id"], PHONE)
         assert fake.sent_types().count("response.create") == 1
-        await live.end(out["conversation_id"], PHONE)
+        session = live._ACTIVE[out["conversation_id"]]
+        await session._tool({"name":"change_schedule","call_id":"complete",
+                             "arguments":'{"action":"complete","id":"test-invite"}'})
+        assert session.checkin_close_at is not None
+        assert not session.closing
+        fake.push({"type":"session.output_transcript.delta","delta":"Check-in complete."},
+                  {"type":"output_audio_buffer.stopped"})
+        await _settle(lambda: session.finished.is_set())
+        assert sessions.get(out["conversation_id"])["end_reason"] == "checkin_completed"
+        assert sessions.turns(out["conversation_id"])[-1]["text"] == "Check-in complete."
 
     asyncio.run(run())

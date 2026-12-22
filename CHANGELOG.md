@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 4
 
+Completing the active check-in now closes its text or voice session after confirmation and keeps the thread in history.
+
 A check-in opens with its invitation in text and requests a spoken opening after the voice connection is ready.
 
 Text and voice now explain the invitation when the user greets NOVA from a check-in.

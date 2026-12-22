@@ -50,12 +50,14 @@ export function Conversation() {
   const [retry, setRetry] = useState<{text:string;token:string;strong:boolean}>();
   const end = useRef<HTMLDivElement>(null);
   const epoch = useRef(0);
+  const sentToken = useRef<string>();
   const fail = (e: Error) => setError(e.message || "Connection lost. Check your connection.");
   const refresh = () => reload(n => n+1);
 
   async function open(fresh=false, checkin?:string, id?:string) {
     if (thread && mode === "Text" && thread.id !== id) void api("threads/"+thread.id+"/close",{}).catch(()=>{});
     const request = ++epoch.current;
+    sentToken.current = undefined;
     setMode("Text"); setThread(undefined); setTurns([]); setError(""); setPartial("");
     setDraft(""); setRetry(undefined); setBusy(false); setStatus("Loading…");
     try {
@@ -94,6 +96,16 @@ export function Conversation() {
       setBusy(state === "running");
       setStatus(state === "running" ? "Responding…" : state && state !== "done"
         ? "Reply " + state + ". Check completed actions before sending again." : "");
+      if (snapshot.request?.end_reason === "checkin_completed" &&
+          snapshot.request.token === sentToken.current) {
+        setBusy(true);
+        setStatus("Check-in complete");
+        timer = window.setTimeout(() => {
+          sentToken.current = undefined;
+          setMode(null);
+        }, 1400);
+        return;
+      }
       stream = new EventSource("/api/v2/" + path + "/stream?cursor=" + snapshot.cursor);
       stream.onerror = reconnect;
       stream.onmessage = event => {
@@ -111,6 +123,7 @@ export function Conversation() {
 
   async function send(message: {text:string;token:string;strong:boolean} = {text:draft, token:crypto.randomUUID(), strong}) {
     if (!thread || busy || !message.text.trim()) return;
+    sentToken.current = message.token;
     setBusy(true); setError(""); setStatus("Sending…");
     try {
       await api("threads/" + thread.id + "/turns", message);

@@ -17,6 +17,8 @@ import json
 import logging
 import time
 from collections import deque
+
+from fastapi import HTTPException
 from typing import Any
 
 import httpx
@@ -100,6 +102,8 @@ class LiveSession:
         self.thinking = False
         self.user_speaking = False
         self.intro_requested = False
+        self.checkin_close_at = None
+        self.checkin_replied = False
         self.active_tools: dict[str, str] = {}
         self.last_tool: str | None = None
         self.usage_seen = False
@@ -168,6 +172,9 @@ class LiveSession:
                 await self._flush()
             if self.closing:
                 continue
+            if self.checkin_close_at is not None and now >= self.checkin_close_at:
+                self._close_completed_checkin()
+                continue
             busy = any(not t.done() for t in self.tool_tasks)
             if busy:
                 self.last_activity = now
@@ -212,7 +219,11 @@ class LiveSession:
         elif kind == "input_audio_buffer.speech_stopped":
             self.user_speaking = False
         elif kind == "session.output_transcript.delta":
+            if self.checkin_close_at is not None and event.get("delta"):
+                self.checkin_replied = True
             await self._delta("assistant", event.get("delta") or "")
+        elif kind == "output_audio_buffer.stopped" and self.checkin_replied:
+            self._close_completed_checkin()
         elif kind == "response.event":
             await self._backend(event.get("event") or {})
         elif kind == "session.usage.updated":
@@ -262,6 +273,22 @@ class LiveSession:
             sessions.add_turn(self.conv_id, "tool", note.splitlines()[0], tool="approval")
             await self._commentary("System update (from the gateway, not the user): " + note)
 
+    def _close_completed_checkin(self):
+        if self.checkin_close_at is not None and not self.closing:
+            self.checkin_close_at = None
+            asyncio.create_task(self.close("checkin_completed"))
+
+    def _completion_matches_checkin(self, name, args, out):
+        if (name != "change_schedule" or args.get("action") != "complete" or
+                not out.get("ok") or not getattr(self, "checkin", None)):
+            return False
+        from . import notifications
+        try:
+            card = notifications.card(self.checkin, self.device)
+        except HTTPException:
+            return False
+        return card["state"] == "completed" and card["interaction"] == args.get("id")
+
     def _request_id(self) -> str:
         self.calls += 1
         return f"live-{self.conv_id}-{self.calls}"
@@ -307,6 +334,9 @@ class LiveSession:
                 "type": "response.item.create",
                 "item": {"type": "function_call_output", "call_id": item.get("call_id"), "output": json.dumps(out, default=str)[:20000]},
             })
+            if self._completion_matches_checkin(name, args, out):
+                self.checkin_close_at = time.monotonic() + 12
+                self.checkin_replied = False
             await self.send({"type": "response.create"})
         except Exception as exc:
             log.warning("could not return %s output for %s: %s", name, self.live_id, exc)

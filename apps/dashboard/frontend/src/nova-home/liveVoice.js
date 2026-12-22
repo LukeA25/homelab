@@ -62,7 +62,9 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
       const info = await response.json();
       if (active !== session) return;
       if (!info.active) {
-        stop(info.ended_reason === "idle" ? "Conversation ended after a quiet period." : "Conversation ended.");
+        const message = info.ended_reason === "checkin_completed" ? "Check-in complete."
+          : info.ended_reason === "idle" ? "Conversation ended after a quiet period." : "Conversation ended.";
+        stop(message);
       } else {
         onActivity(info);
       }

@@ -78,7 +78,8 @@ def detail(key: str, device: Member, before: int | None = None):
     row = owned(key, device)
     with knowledge.connection() as db:
         db.execute("BEGIN")
-        state = db.execute("SELECT token,state FROM chat_requests WHERE thread=? ORDER BY rowid DESC LIMIT 1",
+        state = db.execute("""SELECT c.token,c.state,s.end_reason FROM chat_requests c
+                           JOIN sessions s ON s.id=c.session WHERE c.thread=? ORDER BY c.rowid DESC LIMIT 1""",
                            (key,)).fetchone()
         events = db.execute("SELECT max(seq) FROM chat_events WHERE thread=? AND token IS NOT ?",
                             (key, state[0] if state and state[1] == "running" else None)).fetchone()
@@ -90,12 +91,13 @@ def emit(db, key, token, payload):
     db.execute("INSERT INTO chat_events(thread,token,payload) VALUES(?,?,?)", (key, token, json.dumps(payload)))
 
 
-def finish(key, token, sid, state):
+def finish(key, token, sid, state, *, checkin_completed=False):
     with knowledge.connection(write=True) as db:
         now = time.time()
-        if state != "done" or key in closing:
+        if state != "done" or key in closing or checkin_completed:
             db.execute("""UPDATE sessions SET ended_at=?,end_reason=?,memory_status='pending',memory_next_at=?
-                WHERE id=? AND ended_at IS NULL""", (now, state, now, sid))
+                WHERE id=? AND ended_at IS NULL""",
+                (now, "checkin_completed" if checkin_completed else state, now, sid))
             closing.discard(key)
         db.execute("UPDATE chat_requests SET state=? WHERE thread=? AND token=?", (state, key, token))
         db.execute("DELETE FROM chat_events WHERE thread=? AND token=?", (key, token))
@@ -130,6 +132,7 @@ async def generate(device, key, body, sid, context, checkin):
                 emit(db, key, body.token, event)
 
     state = "failed"
+    checkin_completed = False
     try:
         choice = body.text.strip().casefold().rstrip(".!")
         if checkin and choice in {"yes", "no"} and not approvals.pending_for(device.id, key):
@@ -142,12 +145,18 @@ async def generate(device, key, body, sid, context, checkin):
                 sessions.add_turn(sid,"assistant","Intention recorded · " + choice)
                 state = "done"
                 return
+        card_was_open = False
+        if checkin:
+            card = notifications.card(checkin, device)
+            card_was_open = not card["expired"] and not card["decision"]
         reply, actions, _ = await pipeline._tool_loop(body.text, device=device, session_id=key,
             request_id=sid+"-"+body.token, context=context, stream_to=publish, on_status=publish, strong=body.strong)
         for action in actions:
             sessions.add_turn(sid, "tool", action.get("status") or "finished",
                               tool=action["tool"], ok=action["ok"])
         sessions.add_turn(sid, "assistant", reply)
+        if card_was_open and any(a["tool"] == "change_schedule" and a["ok"] for a in actions):
+            checkin_completed = notifications.card(checkin, device)["state"] == "completed"
         state = "done"
     except asyncio.CancelledError:
         state = "stopped"
@@ -156,7 +165,7 @@ async def generate(device, key, body, sid, context, checkin):
         state = "failed"
     finally:
         try:
-            finish(key, body.token, sid, state)
+            finish(key, body.token, sid, state, checkin_completed=checkin_completed)
         finally:
             running.pop(key, None)
 
