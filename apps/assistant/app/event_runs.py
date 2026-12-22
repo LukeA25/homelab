@@ -40,7 +40,20 @@ async def reason(job, context):
                 another assessment at least one minute later. skip means no useful action. Respect expiry.
                 For an unresolved review, prefer finding a suitable time before expiry.""",
                 input=json.dumps(context, default=str),
-                text={"format": {"type": "json_object"}},
+                text={"format": {
+                    "type": "json_schema",
+                    "name": "event_decision",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["action", "at"],
+                        "properties": {
+                            "action": {"type": "string", "enum": ["notify", "reason", "skip"]},
+                            "at": {"type": ["string", "null"]},
+                        },
+                    },
+                }},
             )
 
     response = await routing.run("delegate", invoke)

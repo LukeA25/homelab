@@ -2,7 +2,9 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
-## NOVA V2 Phase 4 · local candidate
+## NOVA V2 Phase 4
+
+Fixes a provider request rejection that prevented scheduled reasoning from producing a check-in. The event runner now requests a strict response schema.
 
 Extends the existing event queue and Notify outbox with recurring clock rules, manual travel zones, conditional and due-time reasoning, invitation follow-ups and Home schedule inspection. Release the gateway and engine together. Older engines cannot interpret the new event metadata. See [Phase 4 release and recovery](docs/nova/PHASE_4.md).
 
