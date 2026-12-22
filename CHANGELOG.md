@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 4
 
+Close promptly after the spoken completion confirmation even when the peer omits its playback-finished event.
+
 Return Home through the X transition when a check-in voice session ends. Start closing after NOVA’s completed reply is done playing.
 
 Recognizes explicit check-in completion commands directly in the active invitation, so a model cannot mistake them for reminder-plan edits.

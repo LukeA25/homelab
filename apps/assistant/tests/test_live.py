@@ -233,8 +233,9 @@ def test_phase_three_live_resume_payload(fake):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("explicit_phrase", [False, True])
-def test_checkin_opening_starts_once_after_voice_connects(fake, explicit_phrase):
+@pytest.mark.parametrize("explicit_phrase,playback_event", [(False, True), (True, True), (True, False)])
+def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, explicit_phrase, playback_event):
+    monkeypatch.setattr(live, "CHECKIN_CONFIRMATION_GRACE_S", 0.05)
     from datetime import UTC, datetime, timedelta
 
     from app import automations, invitations, migrations, notifications
@@ -272,10 +273,15 @@ def test_checkin_opening_starts_once_after_voice_connects(fake, explicit_phrase)
         assert live.status(out["conversation_id"])["checkin_finishing"]
         assert not live.status(out["conversation_id"])["checkin_replied"]
         assert not session.closing
-        fake.push({"type":"session.output_transcript.delta","delta":"Check-in complete."},
-                  {"type":"output_audio_buffer.stopped"})
+        await session.handle({"type":"session.output_transcript.delta","delta":"Mark this check-in complete?"})
+        await session.handle({"type":"output_audio_buffer.stopped"})
+        assert not session.checkin_replied and not session.closing
+        await session._flush()
+        fake.push({"type":"session.output_transcript.delta","delta":"Done, check-in complete."})
+        if playback_event:
+            fake.push({"type":"output_audio_buffer.stopped"})
         await _settle(lambda: session.finished.is_set())
         assert sessions.get(out["conversation_id"])["end_reason"] == "checkin_completed"
-        assert sessions.turns(out["conversation_id"])[-1]["text"] == "Check-in complete."
+        assert sessions.turns(out["conversation_id"])[-1]["text"] == "Done, check-in complete."
 
     asyncio.run(run())

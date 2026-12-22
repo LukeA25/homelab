@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections import deque
 
@@ -31,6 +32,12 @@ from .tools import CallContext, parse_tool_args
 log = logging.getLogger("nova.live")
 
 TURN_GAP_S = 0.7
+CHECKIN_CONFIRMATION_GRACE_S = 1.25
+_CHECKIN_FINISHED = re.compile(
+    r"(?:^|[.!?]\s+)(?:done[,. ]+\s*)?(?:(?:your|the|this) )?"
+    r"check[- ]?in (?:is |has been )?(?:now )?completed?\b",
+    re.I,
+)
 TICK_S = 0.25
 CLOSE_WAIT_S = 5.0
 REATTACH_ATTEMPTS = 3
@@ -222,9 +229,9 @@ class LiveSession:
         elif kind == "input_audio_buffer.speech_stopped":
             self.user_speaking = False
         elif kind == "session.output_transcript.delta":
-            if self.checkin_close_at is not None and event.get("delta"):
-                self.checkin_replied = True
             await self._delta("assistant", event.get("delta") or "")
+            if self.checkin_close_at is not None and _CHECKIN_FINISHED.search(self.buf["assistant"].strip()):
+                self.checkin_replied = True
         elif kind == "output_audio_buffer.stopped" and self.checkin_replied:
             self._close_completed_checkin()
         elif kind == "response.event":
@@ -259,6 +266,12 @@ class LiveSession:
             if not text:
                 continue
             sessions.add_turn(self.conv_id, role, text)
+            if (role == "assistant" and self.checkin_close_at is not None
+                    and _CHECKIN_FINISHED.search(text)):
+                # Some peers omit the audio-stopped event. Allow buffered speech to finish.
+                self.checkin_close_at = min(
+                    self.checkin_close_at, time.monotonic() + CHECKIN_CONFIRMATION_GRACE_S
+                )
             if role=="user" and getattr(self,"checkin",None):
                 from . import invitations
                 invitations.activate(self.checkin,self.device.id,self.thread)
@@ -525,6 +538,7 @@ def status(conv_id: str) -> dict[str, Any] | None:
         "device_id": row["device_id"],
         "active": session is not None,
         "checkin_finishing": bool(session and session.checkin_finishing),
+        "checkin_closing": bool(session and session.checkin_finishing and session.closing),
         "checkin_replied": bool(session and session.checkin_replied),
         "thinking": bool(session and session.thinking),
         "active_tool": next(reversed(session.active_tools.values()), None) if session else None,

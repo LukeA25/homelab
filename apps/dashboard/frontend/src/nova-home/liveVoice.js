@@ -72,7 +72,8 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity, onCheck
         const message = info.ended_reason === "checkin_completed" ? "Check-in complete."
           : info.ended_reason === "idle" ? "Conversation ended after a quiet period." : "Conversation ended.";
         endSession(session, message, info.ended_reason === "checkin_completed");
-      } else if (session.playbackFinished && info.checkin_finishing && info.checkin_replied) {
+      } else if (info.checkin_closing ||
+                 (session.playbackFinished && info.checkin_finishing && info.checkin_replied)) {
         endSession(session, "Check-in complete.", true);
       } else {
         onActivity(info);
