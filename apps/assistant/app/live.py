@@ -104,6 +104,7 @@ class LiveSession:
         self.intro_requested = False
         self.checkin_close_at = None
         self.checkin_replied = False
+        self.completed_by_phrase = False
         self.active_tools: dict[str, str] = {}
         self.last_tool: str | None = None
         self.usage_seen = False
@@ -261,7 +262,27 @@ class LiveSession:
                 invitations.activate(self.checkin,self.device.id,self.thread)
             if role == "user":
                 self.last_user_text = text
+                if not self.closing and await self._complete_checkin_phrase(text):
+                    continue
                 await self._settle_approval(text)
+
+    async def _complete_checkin_phrase(self, text):
+        from . import invitations
+        card = getattr(self, "checkin", None)
+        if not card or self.completed_by_phrase:
+            return False
+        ctx = CallContext(self.device, self.thread, self.conv_id, text,
+                          action_id=f"checkin:{self.conv_id}:{card}")
+        if not await invitations.complete_from_phrase(card, text, ctx):
+            return False
+        self.completed_by_phrase = True
+        self.checkin_close_at = time.monotonic() + 12
+        self.checkin_replied = False
+        await self._commentary("The gateway completed this check-in on the user's request. "
+                               "Say 'Check-in complete' and stop. Do not call any tool.")
+        if not self.thinking:
+            await self.send({"type": "response.create"})
+        return True
 
     async def _settle_approval(self, text: str) -> None:
         if not approvals.pending_for(self.device.id, self.thread):
@@ -322,7 +343,10 @@ class LiveSession:
         ctx.action_id = f"live:{self.conv_id}:{item.get('call_id') or rid}"
         self.active_tools[rid] = name
         try:
-            out = await dispatch.call(name, args, ctx)
+            if self.completed_by_phrase:
+                out = {"ok": False, "status": "checkin_completed", "error": "The check-in is already complete. Confirm and finish."}
+            else:
+                out = await dispatch.call(name, args, ctx)
         except Exception as exc:
             out = {"ok": False, "error": str(exc)}
         finally:

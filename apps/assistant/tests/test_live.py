@@ -233,7 +233,8 @@ def test_phase_three_live_resume_payload(fake):
     asyncio.run(run())
 
 
-def test_checkin_opening_starts_once_after_voice_connects(fake):
+@pytest.mark.parametrize("explicit_phrase", [False, True])
+def test_checkin_opening_starts_once_after_voice_connects(fake, explicit_phrase):
     from datetime import UTC, datetime, timedelta
 
     from app import automations, invitations, migrations, notifications
@@ -260,8 +261,13 @@ def test_checkin_opening_starts_once_after_voice_connects(fake):
         assert not await live.open_checkin(out["conversation_id"], PHONE)
         assert fake.sent_types().count("response.create") == 1
         session = live._ACTIVE[out["conversation_id"]]
-        await session._tool({"name":"change_schedule","call_id":"complete",
-                             "arguments":'{"action":"complete","id":"test-invite"}'})
+        if explicit_phrase:
+            await session._delta("user","Please mark the check-in as complete.")
+            await session._flush()
+            assert notifications.card(card, PHONE)["state"] == "completed"
+        else:
+            await session._tool({"name":"change_schedule","call_id":"complete",
+                                 "arguments":'{"action":"complete","id":"test-invite"}'})
         assert session.checkin_close_at is not None
         assert not session.closing
         fake.push({"type":"session.output_transcript.delta","delta":"Check-in complete."},

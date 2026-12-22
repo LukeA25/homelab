@@ -1,11 +1,39 @@
 """Authenticated invitations and follow-ups share the Notify outcome transaction."""
 
 import json
+import re
 import time
 
 from . import automations, schedule
 
 OPEN = ("pending", "active", "deferred")
+
+
+_EXPLICIT_COMPLETION = re.compile(
+    r"(?:please )?(?:mark (?:(?:this |the |my )?check[- ]?in |it )?(?:as )?complete[d]?"
+    r"|complete (?:this |the |my )?check[- ]?in)(?: please)?"
+)
+
+
+async def complete_from_phrase(card_key, text, ctx):
+    """Treat an explicit command as completion of the authenticated active card."""
+    command = " ".join(text.casefold().strip(" .!?").split())
+    if not card_key or not _EXPLICIT_COMPLETION.fullmatch(command):
+        return None
+    from fastapi import HTTPException
+
+    from . import dispatch, notifications
+
+    try:
+        card = notifications.card(card_key, ctx.device)
+    except HTTPException:
+        return None
+    if card["state"] not in OPEN or card["expired"] or card["decision"]:
+        return None
+    result = await dispatch.call(
+        "change_schedule", {"action": "complete", "id": card["interaction"]}, ctx
+    )
+    return result if result.get("ok") else None
 
 
 def opening_message(card):

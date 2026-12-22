@@ -145,6 +145,16 @@ async def generate(device, key, body, sid, context, checkin):
                 sessions.add_turn(sid,"assistant","Intention recorded · " + choice)
                 state = "done"
                 return
+        if checkin:
+            from . import invitations
+            from .tools import CallContext
+
+            ctx = CallContext(device, key, sid, body.text, action_id=f"checkin:{sid}:{body.token}")
+            if await invitations.complete_from_phrase(checkin, body.text, ctx):
+                sessions.add_turn(sid, "assistant", "Check-in complete.")
+                checkin_completed = True
+                state = "done"
+                return
         card_was_open = False
         if checkin:
             card = notifications.card(checkin, device)

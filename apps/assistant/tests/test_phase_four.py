@@ -450,17 +450,8 @@ async def test_text_greeting_has_invite_context(phone, monkeypatch):
 
     seen = []
 
-    async def model(*, instructions, input_list, **kwargs):
+    async def model(*, instructions, **kwargs):
         seen.append(instructions)
-        latest = input_list[-1]
-        if latest.get("content") == "Mark this check-in complete.":
-            import json
-            return SimpleNamespace(output=[SimpleNamespace(
-                type="function_call", name="change_schedule",
-                arguments=json.dumps({"action":"complete","id":key}), call_id="complete",
-            )])
-        if latest.get("type") == "function_call_output":
-            return SimpleNamespace(output=[], output_text="Check-in complete.")
         return SimpleNamespace(output=[], output_text="I invited you to review.")
 
     monkeypatch.setattr(providers, "current", replace(providers.current, reasoning=model))
@@ -469,9 +460,10 @@ async def test_text_greeting_has_invite_context(phone, monkeypatch):
         await task
     assert "say why NOVA sent this check-in" in seen[0] and '"body": "Review"' in seen[0]
     assert notifications.card(card, phone)["state"] == "active"
-    await chat.submit(thread, chat.Message(text="Mark this check-in complete.",token="complete-fixture"), phone)
+    await chat.submit(thread, chat.Message(text="Mark the check in as complete.",token="complete-fixture"), phone)
     if task := chat.running.get(thread):
         await task
+    assert len(seen) == 1
     snapshot = chat.detail(thread, phone)
     assert snapshot["request"]["end_reason"] == "checkin_completed"
     assert snapshot["turns"][-1]["text"] == "Check-in complete."
