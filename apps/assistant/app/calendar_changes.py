@@ -14,6 +14,15 @@ def calendar_key(calendar):
     return sha256(str(calendar.url).encode()).hexdigest()
 
 
+def is_calendar_resource(calendar, url):
+    target = urlsplit(url)
+    return (
+        target.scheme == "https"
+        and (target.hostname or "").endswith(".icloud.com")
+        and url.startswith(str(calendar.url).rstrip("/") + "/")
+    )
+
+
 def select_calendars(calendars, names):
     """Called during setup with the user's approved display names."""
     selected = {}
@@ -35,7 +44,7 @@ def selected(calendar):
 def direct_request(args, ctx):
     text = (ctx.user_text or "").casefold().strip()
     verb = (
-        "add|schedule|create|put|book"
+        "add|schedule|create|put|book|calendar"
         if args["operation"] == "create"
         else "move|reschedule|edit|change|update"
     )
@@ -46,8 +55,6 @@ def direct_request(args, ctx):
                 text,
             )
         )
-        and args["title"].strip().casefold() in text
-        and args["calendar"].strip().casefold() in text
         and not re.search(
             r"\b(?:except|unless|instead|maybe|don't|not|if|every|series|all)\b", text
         )
@@ -98,12 +105,7 @@ def change(client, calendar, args, operation, bounds):
     matched = []
     for resource in candidates:
         url = str(resource.url)
-        target = urlsplit(url)
-        if (
-            target.scheme != "https"
-            or not (target.hostname or "").endswith(".icloud.com")
-            or not url.startswith(str(calendar.url).rstrip("/") + "/")
-        ):
+        if not is_calendar_resource(calendar, url):
             return conflict
         if str(resource.get_icalendar_component().get("UID")) == args["uid"]:
             matched.append(url)

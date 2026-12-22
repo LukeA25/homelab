@@ -6,6 +6,7 @@ import json
 from hashlib import sha256
 import logging
 import os
+import re
 
 from . import store
 from . import nova_config
@@ -34,7 +35,9 @@ def fetch(
     title: str = "",
 ) -> dict:
     from caldav import DAVClient
+    from caldav.elements.dav import GetEtag
     from .availability import identity
+    from .calendar_changes import is_calendar_resource
 
     zone = now.tzinfo
     start = datetime.combine(first or now.date(), time.min, zone)
@@ -43,6 +46,7 @@ def fetch(
     )
     events = []
     cancelled = []
+    resource_versions = {}
     with DAVClient(
         url=ICLOUD_URL, username=username, password=password, timeout=12
     ) as client:
@@ -50,7 +54,8 @@ def fetch(
         filters = {"summary": title} if title else {}
         for calendar in calendars:
             results = calendar.search(
-                start=start, end=end, event=True, expand=True, **filters
+                start=start, end=end, event=True, expand=True,
+                props=[GetEtag()] if title else None, **filters,
             )
             for result in results:
                 item = result.get_icalendar_component()
@@ -90,6 +95,18 @@ def fetch(
                     ),
                     None,
                 )
+                if title and not re.fullmatch(r'"[^"]+"', etag or ""):
+                    url = str(result.url)
+                    if (
+                        url not in resource_versions
+                        and len(resource_versions) < 8
+                        and is_calendar_resource(calendar, url)
+                    ):
+                        response = client.request(url)
+                        resource_versions[url] = (
+                            response.headers.get("ETag") if response.status == 200 else None
+                        )
+                    etag = resource_versions.get(url)
                 events.append(
                     {
                         "etag": etag,

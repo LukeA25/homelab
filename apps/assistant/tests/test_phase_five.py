@@ -285,6 +285,9 @@ def test_calendar_direct_grants_are_pinned(owner):
     assert calendar_changes.direct_request(
         args, tools.CallContext(owner, None, None, "Add Lunch to Test")
     )
+    assert calendar_changes.direct_request(
+        args, tools.CallContext(owner, None, None, "Add lunch tomorrow at noon")
+    )
     assert not calendar_changes.direct_request(
         args, tools.CallContext(owner, None, None, "What if I add Lunch to Test?")
     )

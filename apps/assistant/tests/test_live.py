@@ -330,3 +330,34 @@ def test_close_requires_clear_intent_and_respects_interruption(fake):
         assert session.close_at is None
         await live.end(conv,PHONE)
     asyncio.run(run())
+
+
+def test_calendar_approval_reply_does_not_request_another_write(fake, monkeypatch):
+    from app import tools
+
+    created = []
+
+    async def create_event(args, ctx):
+        assert ctx.approval_id
+        created.append(args)
+        return {"status": "created"}
+
+    monkeypatch.setitem(tools.HANDLERS, "calendar_create", create_event)
+
+    async def run():
+        out = await live.start(PHONE, OFFER)
+        conv = out["conversation_id"]
+        session = live._ACTIVE[conv]
+        await _settle(lambda: session.ws is not None)
+        args = {"title": "Test", "calendar": "Personal", "start": "2026-12-28", "end": "2026-12-29"}
+        item = {"name": "calendar_create", "call_id": "first", "arguments": json.dumps(args)}
+        await session._tool(item)
+        await session._delta("user", "I approve.")
+        await session._flush()
+        await session._tool(dict(item, call_id="second"))
+        assert created == [args]
+        assert approvals.pending_for(PHONE.id, session.thread) is None
+        assert any("approval_already_handled" in m.get("item", {}).get("output", "") for m in fake.sent)
+        await live.end(conv, PHONE)
+
+    asyncio.run(run())

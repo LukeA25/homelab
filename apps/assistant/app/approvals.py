@@ -24,6 +24,7 @@ _YES = re.compile(
     r"do it|go ahead|send it|run it|please do)\b"
 )
 _NO = re.compile(r"\b(no|nope|don't|dont|do not|cancel|stop|wait|hold on|never mind|nevermind|not)\b")
+_PERSONAL_YES = re.compile(r"i (?:approve|confirm)(?: it| this| that| the request)?")
 _MAX_YES_WORDS = 8
 
 
@@ -77,7 +78,7 @@ def classify(text: str) -> str:
         return "other"
     if _NO.search(norm):
         return "no"
-    if _YES.match(norm) and len(norm.split()) <= _MAX_YES_WORDS:
+    if _PERSONAL_YES.fullmatch(norm) or (_YES.match(norm) and len(norm.split()) <= _MAX_YES_WORDS):
         return "yes"
     return "other"
 
@@ -96,6 +97,17 @@ def create(
     approval_id = str(uuid.uuid4())
     with _conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            """SELECT * FROM approvals
+               WHERE status='pending' AND device_id=? AND session_id IS ?
+                 AND capability=? AND expires_at>=?
+               ORDER BY created_at DESC LIMIT 1""",
+            (device_id, session_id, capability, now),
+        ).fetchone()
+        if existing and capability.startswith("calendar_"):
+            pending = _row(existing)
+            if pending["read_back"] == read_back and digest(pending["args"]) == digest(args):
+                return pending
         # A new request supersedes any older pending one for the same conversation.
         conn.execute(
             "UPDATE approvals SET status = 'expired', resolved_at = ?, resolved_via = 'superseded' "

@@ -1145,7 +1145,12 @@ capabilities:
     policy: automatic
     effect: write
     summary: Carry out direct single-event requests on selected calendars.
-    description: Only for an explicit create or individual edit naming the title and calendar. Require exact uid, etag and instance from live search for edits. Otherwise use the approval path. Never retry an uncertain result without checking.
+    description: >-
+      Prefer this tool for an explicit request to add or edit one event. Use the named
+      calendar or infer the obvious destination. Ask only for details that cannot be
+      resolved from the request and context. Require exact uid, etag and instance from
+      live search for edits. If the tool returns approval_needed, use the approval
+      path once. Never retry an uncertain result without checking.
     parameters:
       type: object
       properties:

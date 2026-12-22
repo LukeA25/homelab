@@ -17,6 +17,9 @@ OTHER = Device("other", "Other", ("*",))
         ("Yes, send it.", "yes"),
         ("go ahead", "yes"),
         ("okay do it", "yes"),
+        ("I approve.", "yes"),
+        ("I confirm the request.", "yes"),
+        ("I approve if it's tomorrow.", "other"),
         ("no", "no"),
         ("yes but wait", "no"),
         ("don't do that", "no"),
@@ -81,6 +84,20 @@ def test_newer_request_supersedes_older(ran):
     assert approvals.get(first["approval_id"])["status"] == "expired"
     settle("yes")
     assert ran == [second["approval_id"]]
+
+
+def test_repeat_calendar_request_keeps_explicit_approval():
+    def request(title):
+        return approvals.create(
+            capability="calendar_create", args={"title": title}, read_back=title,
+            device_id=PHONE.id, session_id="s1", request_id="r1", ttl_seconds=60,
+        )
+
+    first = request("Test")
+    assert request("Test")["id"] == first["id"]
+    assert approvals.get(first["id"])["status"] == "pending"
+    assert request("Different event")["id"] != first["id"]
+    assert approvals.get(first["id"])["status"] == "expired"
 
 
 def test_owner_binding_and_revalidation(ran):

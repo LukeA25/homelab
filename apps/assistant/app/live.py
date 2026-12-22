@@ -104,6 +104,7 @@ class LiveSession:
         self.buf = {"user": "", "assistant": ""}
         self.buf_at = 0.0
         self.last_user_text: str | None = None
+        self.calendar_approval_reply = False
         self.tool_tasks: set[asyncio.Task] = set()
         self.calls = 0
         self.thinking = False
@@ -294,6 +295,7 @@ class LiveSession:
                 invitations.activate(self.checkin,self.device.id,self.thread)
             if role == "user":
                 self.last_user_text = text
+                self.calendar_approval_reply = False
                 if not self.closing and await self._complete_checkin_phrase(text):
                     continue
                 if not self.closing and ending.intent(text) == "explicit":
@@ -335,8 +337,11 @@ class LiveSession:
         return True
 
     async def _settle_approval(self, text: str) -> None:
-        if not approvals.pending_for(self.device.id, self.thread):
+        pending = approvals.pending_for(self.device.id, self.thread)
+        if not pending:
             return
+        if pending["capability"].startswith("calendar_"):
+            self.calendar_approval_reply = approvals.classify(text) in {"yes", "no"}
         from .pipeline import settle_pending_approval
 
         note = await settle_pending_approval(text, self.device, self.thread, self._request_id())
@@ -395,6 +400,14 @@ class LiveSession:
         try:
             if self.completed_by_phrase:
                 out = {"ok": False, "status": "checkin_completed", "error": "The check-in is already complete. Confirm and finish."}
+            elif self.calendar_approval_reply and name in {
+                "calendar_create", "calendar_edit", "calendar_cancel", "calendar_direct",
+                "calendar_series_create", "calendar_series_change",
+            }:
+                out = {
+                    "ok": False, "status": "approval_already_handled",
+                    "error": "The gateway handled this decision. Report the approval outcome without requesting another calendar change.",
+                }
             else:
                 out = await dispatch.call(name, args, ctx)
         except Exception as exc:
