@@ -998,6 +998,9 @@ capabilities:
       and omit at. For a clock time use at as a full ISO 8601 date and time with UTC offset.
       Omit both for immediate delivery. Use expires_after_minutes for a lifetime measured from
       the due time or expires for an explicit date and time with offset. Conditions require one expiry.
+      Omit condition for normal scheduling and normal Focus delivery. The outbox already holds
+      notifications during Focus. Use focus_off only when the event itself must wait until Focus
+      is off. Follow-up interval controls the nudge and does not set the invitation expiry.
       Move one occurrence by ID with at and handler notify for definite or reason for tentative.
       Update replaces a personal push, cancel or done dismisses one pending item.
       Use mode conversation for invitations, question for yes/no intent. Set follow_minutes to the

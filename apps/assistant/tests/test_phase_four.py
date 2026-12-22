@@ -130,7 +130,7 @@ def test_lease_cancel_budget_expiry(phone):
 
 
 @pytest.mark.asyncio
-async def test_due_only_and_replay(phone, monkeypatch):
+async def test_due_only_and_replay(phone):
     now = time.time()
     key = make(now, handler="reason", condition="focus_off", expires=iso(now + 600))
     called = []
@@ -142,6 +142,7 @@ async def test_due_only_and_replay(phone, monkeypatch):
     await event_runs.tick(provider)
     assert not called
     with automations.connection(transaction=True) as db:
+        db.execute("INSERT INTO focus VALUES(1,0,?)", (now,))
         for _ in range(2):
             signals.record(db, phone, "focus", "release", now, now, enabled=False)
     await event_runs.tick(provider)
@@ -408,3 +409,21 @@ async def test_reasoning_delay_and_expiry_use_server_clock(phone):
     assert before + 120 <= event["due"] <= time.time() + 120
     assert event["expires"] - event["due"] == 1800
     assert not event_runs.claim(before)
+
+
+@pytest.mark.parametrize("enabled,age,expected", [(0, 120, True), (0, 172800, False), (1, 120, False)])
+def test_focus_condition_uses_current_state(phone, enabled, age, expected):
+    now = time.time()
+    due = now + 30
+    key = make(now, handler="reason", at=iso(due), condition="focus_off", expires=iso(due + 60))
+    with automations.connection(transaction=True) as db:
+        db.execute("INSERT INTO focus VALUES(1,?,?)", (enabled, now - age))
+    assert event_runs.claim(now) is None
+    job = event_runs.claim(due + 1)
+    assert bool(job) is expected
+    if job:
+        assert job["id"] == key
+        assert event_runs.claim(due + 2) is None
+    else:
+        assert row(key)["status"] == "scheduled"
+    assert event_runs.claim(due + 61) is None

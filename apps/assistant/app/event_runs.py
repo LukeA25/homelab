@@ -107,10 +107,18 @@ def poll(db, now):
         """UPDATE invitations SET state='pending' WHERE until<=? AND state IN ('active','deferred')""",
         (now,),
     )
+    # Focus is a current state. An already-off phone does not need a new transition.
+    if notifications.focus(db, now) == "off":
+        db.execute(
+            """UPDATE event_details SET condition=NULL,result='triggered' WHERE condition='focus_off'
+            AND id IN (SELECT id FROM personal_reminders WHERE status='scheduled'
+                       AND due<=? AND expires>?)""",
+            (now, now),
+        )
     for job in db.execute(
         """SELECT r.id,r.due,d.condition,d.created,d.owner FROM personal_reminders r
         JOIN event_details d USING(id) WHERE r.status='scheduled' AND d.condition IS NOT NULL
-        AND r.due<=? AND r.expires>?""",
+        AND d.condition<>'focus_off' AND r.due<=? AND r.expires>?""",
         (now, now),
     ).fetchall():
         if job["condition"].startswith("job:"):
@@ -127,22 +135,16 @@ def poll(db, now):
                     "UPDATE event_details SET condition=NULL,result='triggered' WHERE id=?", (job["id"],)
                 )
             continue
-        source = "focus" if job["condition"] == "focus_off" else "location"
-        if source == "location":
-            owner = devices.get_active(job["owner"])
-            if not owner or not owner.allows("location.read"):
-                continue
+        owner = devices.get_active(job["owner"])
+        if not owner or not owner.allows("location.read"):
+            continue
         for signal in db.execute(
-            """SELECT payload FROM event_signals WHERE source=? AND received>=?
+            """SELECT payload FROM event_signals WHERE source='location' AND received>=?
                 AND observed>=? ORDER BY received DESC""",
-            (source, job["created"], job["due"]),
+            (job["created"], job["due"]),
         ):
             data = json.loads(signal[0])["payload"]
-            if (source == "focus" and data.get("enabled") is False) or (
-                source == "location"
-                and data.get("place") == "home"
-                and data.get("transition") == "arrive"
-            ):
+            if data.get("place") == "home" and data.get("transition") == "arrive":
                 db.execute(
                     "UPDATE event_details SET condition=NULL,result='triggered' WHERE id=?", (job["id"],)
                 )

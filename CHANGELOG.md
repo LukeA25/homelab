@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 4
 
+Due events gated on Focus can run when Focus is already off. The outbox still checks Focus at delivery.
+
 Scheduled reasoning accepts server-calculated delays and expiry durations from chat.
 
 Chat now reports rejected schedule edits and stops repeating the same rejected request.
