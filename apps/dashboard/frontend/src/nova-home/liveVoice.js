@@ -70,6 +70,16 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
     finally { session.polling = false; }
   }
 
+  function startCheckinOpening(session) {
+    if (active !== session || !session.checkinOpening || session.openingRequested ||
+        session.peer.connectionState !== "connected" || session.channel.readyState !== "open" ||
+        session.userSpeaking || session.hasSpoken) return;
+    session.openingRequested = true;
+    void fetch(`${sessionUrl(session.id)}/opening`, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
+  }
+
   async function negotiate(session, offer) {
     const talk = globalThis.document?.getElementById("talk");
     const checkin = talk?.dataset?.checkin;
@@ -99,7 +109,9 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
     session.id = data.conversation_id;
     session.thread = data.thread_id;
     session.checkin = checkin;
+    session.checkinOpening = data.checkin_opening;
     await session.peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
+    startCheckinOpening(session);
     if (active === session) session.poll = setInterval(() => void poll(session), 1200);
   }
 
@@ -171,6 +183,7 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
           performance.mark("nova-connected");
           session.capture?.port.postMessage("connected");
           clearTimeout(session.connectTimeout);
+          startCheckinOpening(session);
           if (!audio.srcObject || !audio.paused) onState("live", "Live · Tap to end");
         } else if (peer.connectionState === "disconnected") {
           session.disconnectTimeout = setTimeout(() => stop("The voice connection dropped. Tap to retry."), 8000);
@@ -180,12 +193,13 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
       };
       outgoing.getTracks().forEach(track => peer.addTrack(track, outgoing));
       session.channel = peer.createDataChannel("oai-events");
+      session.channel.onopen = () => startCheckinOpening(session);
       session.channel.onmessage = event => {
         if (active !== session) return;
         let message;
         try { message = JSON.parse(event.data); } catch { return; }
         switch (message?.type) {
-          case "input_audio_buffer.speech_started": session.userSpeaking = true; break;
+          case "input_audio_buffer.speech_started": session.hasSpoken = session.userSpeaking = true; break;
           case "input_audio_buffer.speech_stopped": session.userSpeaking = false; break;
           case "output_audio_buffer.started": performance.mark("nova-speaking"); session.novaSpeaking = true; break;
           case "output_audio_buffer.cleared":

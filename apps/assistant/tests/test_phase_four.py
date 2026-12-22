@@ -444,6 +444,9 @@ async def test_text_greeting_has_invite_context(phone, monkeypatch):
         db.execute("INSERT INTO reminder_cards(id,event,device,expires) VALUES(?,?,?,?)",
                    (card, key, phone.id, now + 900))
     thread = chat.start(chat.Start(checkin=card), phone)["id"]
+    assert chat.start(chat.Start(checkin=card), phone)["id"] == thread
+    initial = chat.detail(thread, phone)["turns"]
+    assert [(turn["role"], turn["text"]) for turn in initial] == [("assistant", "Test — Review")]
 
     seen = []
 

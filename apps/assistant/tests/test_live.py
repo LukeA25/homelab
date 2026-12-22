@@ -233,21 +233,31 @@ def test_phase_three_live_resume_payload(fake):
     asyncio.run(run())
 
 
-def test_checkin_greeting_prompt_reaches_voice_and_delegate(fake):
+def test_checkin_opening_starts_once_after_voice_connects(fake):
+    from datetime import UTC, datetime, timedelta
+
     from app import automations, migrations, notifications
 
     migrations.apply()
+    due = datetime.now(UTC) + timedelta(minutes=15)
+    card = "a" * 32
     with automations.connection(transaction=True) as db:
         notifications.schema(db)
-    checkin = {"id": "a" * 32, "interaction": "test-invite", "title": "Planning",
-               "body": "Review the weekend plan", "mode": "conversation"}
+        automations.insert(db, "test-invite", None, due, "Planning", "Review the weekend plan", "conversation")
+        db.execute("INSERT INTO reminder_cards(id,event,device,expires) VALUES(?,?,?,?)",
+                   (card, "test-invite", PHONE.id, due.timestamp()))
 
     async def run():
-        out = await live.start(PHONE, OFFER, checkin=checkin)
+        out = await live.start(PHONE, OFFER, checkin=notifications.card(card, PHONE))
         payload = fake.created["payload"]["session"]
         for prompt in [payload["instructions"], payload["delegation"]["responses"]["instructions"]]:
             assert "say why NOVA sent this check-in" in prompt
             assert "Review the weekend plan" in prompt
+        assert out["checkin_opening"]
+        assert "response.create" not in fake.sent_types()
+        assert await live.open_checkin(out["conversation_id"], PHONE)
+        assert not await live.open_checkin(out["conversation_id"], PHONE)
+        assert fake.sent_types().count("response.create") == 1
         await live.end(out["conversation_id"], PHONE)
 
     asyncio.run(run())

@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 4
 
+A check-in opens with its invitation in text and requests a spoken opening after the voice connection is ready.
+
 Text and voice now explain the invitation when the user greets NOVA from a check-in.
 
 Due events gated on Focus can run when Focus is already off. The outbox still checks Focus at delivery.

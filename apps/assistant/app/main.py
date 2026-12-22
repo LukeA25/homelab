@@ -266,6 +266,14 @@ async def live_start(body: LiveOffer, request: Request, device: Device = Depends
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
+@app.post("/api/live/{conversation_id}/opening")
+async def live_opening(conversation_id: str, device: Device = Depends(require("nova.voice", home_session=True))):
+    try:
+        return {"started": await live.open_checkin(conversation_id, device)}
+    except live.LiveError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
 @app.post("/api/live/{conversation_id}/end")
 async def live_end(conversation_id: str, device: Device = Depends(require("nova.voice", home_session=True))):
     return {"ok": await live.end(conversation_id, device)}

@@ -52,14 +52,17 @@ def validate_invitation(key, device):
     card = notifications.card(key, device)
     if card["expired"] or card["decision"]:
         raise HTTPException(409, "Check-in closed")
+    return card
 
 
 @router.post("/threads")
 def start(body: Start, device: Member):
-    validate_invitation(body.checkin, device)
+    card = validate_invitation(body.checkin, device)
     from . import invitations
     key = threads.select(device, fresh=body.fresh, checkin=body.checkin)
     invitations.activate(body.checkin,device.id,key)
+    if key and (opener := invitations.opening_message(card)):
+        threads.add_checkin_opening(device, key, opener)
     return {"id":key}
 
 

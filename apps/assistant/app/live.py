@@ -98,6 +98,8 @@ class LiveSession:
         self.tool_tasks: set[asyncio.Task] = set()
         self.calls = 0
         self.thinking = False
+        self.user_speaking = False
+        self.intro_requested = False
         self.active_tools: dict[str, str] = {}
         self.last_tool: str | None = None
         self.usage_seen = False
@@ -205,6 +207,10 @@ class LiveSession:
         kind = event.get("type")
         if kind == "session.input_transcript.delta":
             await self._delta("user", event.get("delta") or "")
+        elif kind == "input_audio_buffer.speech_started":
+            self.user_speaking = True
+        elif kind == "input_audio_buffer.speech_stopped":
+            self.user_speaking = False
         elif kind == "session.output_transcript.delta":
             await self._delta("assistant", event.get("delta") or "")
         elif kind == "response.event":
@@ -407,10 +413,39 @@ async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=
         "conversation_id": conv_id,
         "thread_id": key,
         "sdp": answer,
+        "checkin_opening": bool(key and invitations.opening_message(checkin) and not threads.tail(device,key,limit=1)),
         "budget": budget,
         "idle_end_s": cfg["live_idle_end_s"],
         "max_minutes": cfg["live_max_minutes"],
     }
+
+
+async def open_checkin(conv_id, device):
+    """Start the opening after the requesting browser can receive live audio."""
+    from . import notifications, threads
+
+    session = _ACTIVE.get(conv_id)
+    if (not session or session.device.id != device.id or session.thread == conv_id
+            or not getattr(session,"checkin",None)):
+        raise LiveError(404, "Check-in conversation not found")
+    try:
+        await asyncio.wait_for(session.attached.wait(), 3)
+    except TimeoutError:
+        return False
+    if (session.closing or session.intro_requested or session.user_speaking or
+            session.thinking or session.buf_at or session.ws is None or
+            threads.tail(device,session.thread,limit=1)):
+        return False
+    card = notifications.card(session.checkin,device)
+    if card["expired"] or card["decision"]:
+        return False
+    session.intro_requested = True
+    await session.send({"type":"session.commentary.append","delegation_id":None,
+                        "content":"The user chose to open this check-in in voice. Start with one short spoken sentence explaining the invitation using the card in your context. If it asks a question, ask it. Do not call tools. Then wait for an answer."})
+    if not session.closing and not session.user_speaking and not session.buf_at and not session.thinking:
+        await session.send({"type":"response.create"})
+        return True
+    return False
 
 
 async def end(conv_id: str, device: Device) -> bool:

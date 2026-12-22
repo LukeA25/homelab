@@ -42,6 +42,24 @@ def select(device, key=None, *, fresh=False, checkin=None):
         return key
 
 
+def add_checkin_opening(device, key, text):
+    """Seed an empty invite thread once, including on concurrent opens."""
+    now = time.time()
+    with knowledge.connection(write=True) as db:
+        owner = db.execute("SELECT 1 FROM threads WHERE id=? AND device=? AND checkin IS NOT NULL",
+                           (key, device.id)).fetchone()
+        if not owner or db.execute("""SELECT 1 FROM turns JOIN thread_sessions ON session=session_id
+                WHERE thread=? AND role IN ('assistant','user') LIMIT 1""",(key,)).fetchone():
+            return
+        sid = "conv_" + uuid.uuid4().hex[:16]
+        db.execute("""INSERT INTO sessions(id,device_id,mode,started_at,last_activity,ended_at,
+            end_reason,memory_status) VALUES(?,?,'text',?,?,?,'checkin_opening','skipped')""",
+            (sid,device.id,now,now,now))
+        db.execute("INSERT INTO thread_sessions VALUES(?,?)",(sid,key))
+        db.execute("INSERT INTO turns(session_id,ts,role,text) VALUES(?,?,'assistant',?)",(sid,now,text))
+        db.execute("UPDATE threads SET updated=? WHERE id=?",(now,key))
+
+
 def tail(device, key, before=None, limit=40):
     with knowledge.connection() as db:
         rows = db.execute("""SELECT t.id,t.role,t.text,t.ts,s.mode,s.memory_status FROM turns t
