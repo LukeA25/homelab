@@ -86,6 +86,8 @@ async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
         "tool_call", tool=name, args=args, ok=ok, result=audit_result,
         approval_id=ctx.approval_id, duration_ms=int((time.monotonic() - started) * 1000),
     )
+    if name == "change_schedule" and not ok:
+        return {"ok": False, "status": result["status"], "error": result["error"]}
     if name == "ask_worker":
         state = {"timeout": "pending", "queued": "pending", "running": "pending",
                  "error": "failed", "unknown": "outcome_unknown"}.get(result.get("status"))

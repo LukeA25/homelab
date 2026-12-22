@@ -359,3 +359,37 @@ def test_invalid_model_result_no_effect(phone):
     assert not event_runs.claim(time.time())
     assert event_runs.claim(now + 35)["id"] == key
     assert not v2.schedule_view(phone)["outbox"]
+
+
+@pytest.mark.asyncio
+async def test_chat_reports_rejected_schedule_edit(phone, monkeypatch):
+    import json
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from app import pipeline, providers
+
+    attempts = []
+    change = tools.HANDLERS["change_schedule"]
+
+    async def tracked_change(args, ctx):
+        attempts.append(args)
+        return await change(args, ctx)
+
+    async def model(*, tools, input_list, **kwargs):
+        if not tools:
+            outcome = json.loads(input_list[-1]["output"])
+            assert outcome["status"] == "schedule_rejected"
+            return SimpleNamespace(output=[], output_text=outcome["error"])
+        return SimpleNamespace(output=[SimpleNamespace(
+            type="function_call", name="change_schedule", arguments='{"action":"cancel","id":"missing"}',
+            call_id=f"call-{len(input_list)}",
+        )])
+
+    monkeypatch.setitem(tools.HANDLERS, "change_schedule", tracked_change)
+    monkeypatch.setattr(providers, "current", replace(providers.current, reasoning=model))
+    reply, _, _ = await pipeline._tool_loop(
+        "Cancel my test reminder", device=phone, session_id="thread", request_id="fixture-loop"
+    )
+    assert "Occurrence ID not found" in reply
+    assert len(attempts) == 1

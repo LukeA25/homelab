@@ -211,7 +211,10 @@ def rule_edit(db, args, owner, now):
 
 
 def when(value):
-    stamp = datetime.fromisoformat(value)
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError("Use an ISO 8601 date and time with a UTC offset") from None
     if stamp.utcoffset() is None:
         raise ValueError("Include the UTC offset")
     return stamp.timestamp()
@@ -338,7 +341,9 @@ def modify(db, args, owner, now):
         if old and old["interaction"]:
             raise ValueError("Defer or decline the invitation on the receiving device")
         if not old or not automations.cancel(db, reminder_id=key, status="dismissed"):
-            raise ValueError("No pending personal occurrence")
+            if old:
+                raise ValueError(f"This occurrence is {old['status']}. Only pending occurrences can be edited or canceled.")
+            raise ValueError("Occurrence ID not found. Use the event ID from inspect_schedule.")
         if action in ("cancel", "done"):
             return {"id": key, "status": "dismissed"}
         spec = {k: args.get(k, old[k]) for k in ("title", "body", "mode")}
@@ -405,20 +410,23 @@ def modify(db, args, owner, now):
 async def change(args, ctx):
     from . import audit
 
-    if args.get("condition") == "arrive_home" and not ctx.device.allows("location.read"):
-        raise ValueError("Location scope required")
-    with store.file_lock(store.path(automations.PATH)), automations.connection(transaction=True) as db:
-        notifications.schema(db)
-        try:
-            result = modify(db, args, ctx.device.id, time.time())
-            if args["action"] == "discuss":
-                db.execute("UPDATE invitations SET thread=? WHERE id=?", (ctx.session_id, args["id"]))
-            if "zone" in result:
-                result["home_fallback"] = not db.execute(
-                    "SELECT 1 FROM travel_zone WHERE zone IS NOT NULL"
-                ).fetchone()
-        except KeyError as exc:
-            raise ValueError(f"Missing {exc.args[0]}") from exc
+    try:
+        if args.get("condition") == "arrive_home" and not ctx.device.allows("location.read"):
+            raise ValueError("Location scope required")
+        with store.file_lock(store.path(automations.PATH)), automations.connection(transaction=True) as db:
+            notifications.schema(db)
+            try:
+                result = modify(db, args, ctx.device.id, time.time())
+                if args["action"] == "discuss":
+                    db.execute("UPDATE invitations SET thread=? WHERE id=?", (ctx.session_id, args["id"]))
+                if "zone" in result:
+                    result["home_fallback"] = not db.execute(
+                        "SELECT 1 FROM travel_zone WHERE zone IS NOT NULL"
+                    ).fetchone()
+            except KeyError as exc:
+                raise ValueError(f"Missing {exc.args[0]}") from exc
+    except ValueError as exc:
+        return {"ok": False, "status": "schedule_rejected", "error": str(exc)}
     audit.operation(
         "schedule_change", action=args["action"], device=ctx.device.id, event=result.get("id")
     )

@@ -104,12 +104,19 @@ async def _tool_loop(
     nudged_cursor = approval_note is not None
     available = {t["name"] for t in tools}
 
-    async def respond() -> Any:
-        return await providers.current.reasoning(instructions=instructions, input_list=input_list, tools=tools,
+    rejected = {}
+
+    async def respond(*, finalize=False) -> Any:
+        prompt = instructions
+        if finalize:
+            prompt += ("\nFinish the reply using the tool results already received. Explain any rejected actions "
+                       "or missing information plainly. Never claim that an unconfirmed action ran.")
+        return await providers.current.reasoning(instructions=prompt, input_list=input_list,
+            tools=[] if finalize else tools,
             **({"stream_to": stream_to, "strong": strong} if stream_to else {}))
 
     response = await respond()
-    for _ in range(4):
+    for round_index in range(4):
         calls = openai_client.function_calls(response)
         if not calls:
             reply = openai_client.output_text(response) or "Done."
@@ -136,15 +143,31 @@ async def _tool_loop(
             args = parse_tool_args(item.arguments)
             await status("tool", tool=name)
             ctx.action_id = f"classic:{request_id}:{item.call_id}"
-            out = await dispatch.call(name, args, ctx)
+            signature = (name, json.dumps(args, sort_keys=True))
+            if signature in rejected:
+                out = rejected[signature]
+            else:
+                out = await dispatch.call(name, args, ctx)
+                if out.get("status") == "schedule_rejected":
+                    rejected[signature] = out
             actions.append({"tool": name, "ok": bool(out.get("ok")), "status": out.get("status")})
             cursor_proposal = _proposal_from(name, args, out) or cursor_proposal
             input_list.append(
                 {"type": "function_call_output", "call_id": item.call_id, "output": json.dumps(out, default=str)}
             )
-        response = await respond()
+        if round_index < 3:
+            response = await respond()
     else:
-        reply = openai_client.output_text(response) or "I ran into a loop handling that. Try again."
+        fallback = next(reversed(rejected.values()))["error"] if rejected else (
+            "I reached the tool limit. Check the results of any actions already attempted before retrying."
+        )
+        try:
+            response = await respond(finalize=True)
+            reply = openai_client.output_text(response) or fallback
+        except Exception:
+            if not rejected:
+                raise
+            reply = fallback
 
     low = reply.lower()
     if len(user_text.strip()) >= 2 and ("didn't catch" in low or "did not catch" in low or "couldn't hear" in low):

@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 4
 
+Chat now reports rejected schedule edits and stops repeating the same rejected request.
+
 Restores scrolling in the NOVA Home panel on portrait phones when content extends below the viewport.
 
 Fixes a provider request rejection that prevented scheduled reasoning from producing a check-in. The event runner now requests a strict response schema.
