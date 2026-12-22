@@ -60,7 +60,7 @@ const assert=require('node:assert/strict');
  await p.getByText('Edit routines',{exact:true}).click();
  await p.getByLabel('Save as').fill('Trial routine');
  await p.getByText('Save routine',{exact:true}).click();
- await p.getByRole('button',{name:'Home',exact:true}).click();
+ await p.getByRole('button',{name:'Train',exact:true}).click();
  await p.locator('#routine').selectOption('Trial routine');
  assert.equal(await p.getByText('Barbell Bench Press',{exact:true}).count(),0);
  await p.getByText('Weekly availability',{exact:true}).click();

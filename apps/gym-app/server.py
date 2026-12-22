@@ -32,19 +32,34 @@ def initialize():
 
 
 def append(event, revision):
-    payload = json.dumps(event, sort_keys=True, allow_nan=False)
+    return append_batch([event], revision)
+
+
+def append_batch(events, revision):
+    """The client cursor counts retained rows. Maintenance can leave holes in SQL keys."""
     with closing(sqlite3.connect(DB)) as db, db:
         db.execute("begin immediate")
-        prior = db.execute("select revision,payload from events where id=?", (event["id"],)).fetchone()
-        if prior:
-            return (200, prior[0]) if prior[1] == payload else (409, None)
-        latest = db.execute("select coalesce(max(revision),0) from events").fetchone()[0]
+        latest = db.execute("SELECT count(*) FROM events").fetchone()[0]
+        if len(events) == 1:
+            event = events[0]
+            prior = db.execute("SELECT revision,payload FROM events WHERE id=?", (event["id"],)).fetchone()
+            if prior:
+                if json.loads(prior[1]) != event:
+                    return 409, None
+                position = db.execute("SELECT count(*) FROM events WHERE revision<=?", (prior[0],)).fetchone()[0]
+                return 200, position
         if latest != revision:
             return 409, latest
-        if not allowed(db,event):
-            return 422, latest
-        db.execute("insert into events(id,payload) values (?,?)", (event["id"], payload))
-        return 201, latest + 1
+        for event in events:
+            if db.execute("SELECT 1 FROM events WHERE id=?", (event["id"],)).fetchone():
+                db.rollback()
+                return 409, latest
+            if not allowed(db, event):
+                db.rollback()
+                return 422, latest
+            payload = json.dumps(event, sort_keys=True, allow_nan=False)
+            db.execute("INSERT INTO events(id,payload) VALUES (?,?)", (event["id"], payload))
+        return 201, latest + len(events)
 
 
 def allowed(db,event):
@@ -181,13 +196,14 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        if self.path not in {"/api/events", "/api/coach"}:
+        if self.path not in {"/api/events", "/api/events/recover", "/api/coach"}:
             return self.reply(404, {})
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {})
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= 32768:
+            limit = 2097152 if self.path == "/api/events/recover" else 32768
+            if not 0 < size <= limit:
                 return self.reply(413, {})
             body = json.loads(self.rfile.read(size))
             if self.path == "/api/coach":
@@ -202,12 +218,17 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(200,reviews.coach(question,facts))
                 except Exception:
                     return self.reply(503,{"error":"Coach unavailable. Your workout remains available."})
-            event = body["event"]
-            UUID(event["id"])
-            UUID(event["session"])
-            if type(body["revision"]) != int or body["revision"] < 0 or not valid(event):
+            events = body["events"] if self.path == "/api/events/recover" else [body["event"]]
+            if type(body["revision"]) != int or body["revision"] < 0:
                 raise ValueError()
-            status, revision = append(event, body["revision"])
+            if not isinstance(events, list) or not 1 <= len(events) <= 2000:
+                raise ValueError()
+            for event in events:
+                UUID(event["id"])
+                UUID(event["session"])
+                if not valid(event):
+                    raise ValueError()
+            status, revision = append_batch(events, body["revision"])
         except (ValueError, TypeError, KeyError, AttributeError):
             return self.reply(400, {})
         self.reply(status, {"revision": revision})

@@ -13,6 +13,18 @@ class JournalTests(unittest.TestCase):
         server.DB = Path(folder.name) / "journal.sqlite"
         server.initialize()
 
+    def test_merged_journal_uses_retained_count(self):
+        import sqlite3
+        from contextlib import closing
+        first, second, third = [{"id":str(uuid.uuid4()),"kind":"weight","load":150} for _ in range(3)]
+        server.append(first, 0)
+        server.append(second, 1)
+        with closing(sqlite3.connect(server.DB)) as db, db:
+            db.execute("DELETE FROM events WHERE revision=1")
+        self.assertEqual(server.append(third, 1), (201, 2))
+        self.assertEqual(server.append(second, 0), (200, 1))
+        self.assertEqual(server.append(third, 1), (200, 2))
+
     def test_retry_after_restart(self):
         event = {"id": str(uuid.uuid4()), "kind": "weight","load":150}
         self.assertEqual(server.append(event, 0), (201, 1))

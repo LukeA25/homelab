@@ -2,6 +2,10 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 5
+
+Gym uses retained event counts after maintenance merges and validates offline recovery batches atomically. Journal merges now require explicit maintenance. Preserve the phone outbox and server backup during recovery.
+
 ## NOVA V2 Phase 4
 
 NOVA Home now closes the current voice or text window after a final reply or prolonged inactivity. The scoped close_session tool accepts clear sign-offs and preserves conversation history. New speech cancels a pending farewell. Text keeps unsent drafts open.

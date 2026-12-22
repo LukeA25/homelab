@@ -1,3 +1,5 @@
+import {reconcile} from './reconcile.mjs';
+class JournalConflict extends Error {}
 import {bodyMap,regionNames} from './body.mjs';
 import {DAY, available, coverage, fit, planMinutes, timing, weekPlan, progression, typicalRest, remainingPlan, adaptivePlan, learnedTiming} from './training.mjs';
 const rules = await (await fetch('./rules.json')).json();
@@ -45,33 +47,49 @@ async function sync(){
   if(syncing || conflict)return;
   syncing=true;
   try {
-    while(book.revision<book.events.length){
-      const result=await fetch('./api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:book.revision,event:book.events[book.revision]})});
-      if(result.status===409){
-        const remote=await (await fetch('./api/events')).json();
-        const pending=book.events.slice(book.revision);
-        const changed=remote.slice(book.revision);
-        const sessions=new Set(pending.map(e=>e.session));
-        const shared=new Set(['availability','template','goal','variant','increment']);
-        const overlaps=changed.some(e=>sessions.has(e.session) || pending.some(p=>p.kind===e.kind && (shared.has(e.kind)||e.kind==='start')));
-        if(changed.length && !overlaps){
-          book={events:[...remote,...pending],revision:remote.length};save();render();continue;
-        }
-        conflict=true;render();throw Error('Device conflict. Local entries retained.');
-      }
-      if(!result.ok){
-        if(result.status>=400 && result.status<500)throw Error('Sync rejected. Entries saved on this device. Check the server version.');
-        throw Error();
-      }
-      book.revision=(await result.json()).revision;save();
+    const response=await fetch('./api/events',{cache:'no-store'});
+    if(!response.ok)throw Error();
+    const remote=await response.json();
+    const {pending,rewritten,error}=reconcile(book,remote);
+    if(error)throw new JournalConflict(error);
+    const boundary=book.events.length;
+    if(rewritten || (pending.length && remote.length!==book.revision)){
+      const backup=storage+'-recovery';
+      if(!localStorage.getItem(backup))localStorage.setItem(backup,JSON.stringify(book));
     }
-    const remote=await (await fetch('./api/events')).json();
-    if(book.events.length===book.revision && remote.length>book.revision){
-      book={events:remote,revision:remote.length};save();render();
+    if(pending.length){
+      const batch=pending.length>1;
+      const payload=batch?{events:pending}:{event:pending[0]};
+      const result=await fetch(batch?'./api/events/recover':'./api/events',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...payload,revision:remote.length})
+      });
+      if(result.status===409){
+        status.textContent='Journal changed. Retrying…';
+        setTimeout(sync,1000);
+        return;
+      }
+      if([400,413,422].includes(result.status))throw new JournalConflict('The server could not apply these entries safely.');
+      if(!result.ok)throw Error();
+      if((await result.json()).revision!==remote.length+pending.length)throw Error();
+    }
+    // Entries recorded while the request was in flight still belong to the outbox.
+    if(rewritten || remote.length!==book.revision || pending.length){
+      const next={...book,events:[...remote,...pending,...book.events.slice(boundary)],revision:remote.length+pending.length};
+      localStorage.setItem(storage,JSON.stringify(next));
+      book=next;
+      if(rewritten || remote.length+pending.length!==boundary)render();
     }
     status.textContent='Saved to journal';
-  }catch(e){status.textContent=conflict||e.message.startsWith('Sync rejected')?e.message:'Offline · saved on device'}
-  finally{syncing=false}
+  }catch(e){
+    if(e instanceof JournalConflict){
+      conflict=e.message;
+      render();
+      status.textContent='Device conflict. Local entries retained.';
+    }else{
+      status.textContent=e.name==='QuotaExceededError'?'Storage full. Export your local journal.':'Offline · saved on device';
+    }
+  }finally{syncing=false}
   if(!conflict && status.textContent==='Saved to journal' && book.revision<book.events.length)sync();
 }
 const eventsOf = s => book.events.filter(e=>e.session===s.session);
@@ -362,7 +380,7 @@ function render(){
    html+=editor()+'<details><summary>Exercise variants</summary><p>Use a separate name for each machine or load convention. Future sets use the new mapping.</p><form id="variant"><label>Variant name<input name="name" maxlength="100" required></label><label>Direct muscles, comma separated<input name="direct" required></label><label>Indirect muscles, comma separated<input name="indirect"></label><label>Load convention<select name="unit">'+options(['Barbell total','Per hand','Machine display','Added load','Assistance','Bodyweight only'],'')+'</select></label><button>Save variant</button></form></details>';
    if(coachReply)html+='<p role="status">'+esc(coachReply.answer)+'</p>'+(coachReply.weekly_target?action('approve-goal','Apply weekly target of '+coachReply.weekly_target)+action('dismiss','Dismiss'):'');
  }
- if(conflict)html='<p role="alert">Another device saved changes. Export your journal before reconciling both copies.</p>'+action('export','Export local copy')+html;
+ if(conflict)html='<p role="alert">'+esc(conflict)+' Local entries are saved on this device.</p>'+action('export','Export local copy')+action('retry-sync','Retry sync')+html;
  if(tab==='Coach' && coachReply){
    const proposal=coachReply.routine_proposal;
    if(proposal)html+='<h2>'+esc(proposal.name)+'</h2>'+proposal.plan.map(x=>row(...x)).join('')+action('apply-template','Apply proposed routine')+action('dismiss','Dismiss proposal');
@@ -388,6 +406,7 @@ document.addEventListener('click',event=>{
    return;
  }
  const id=button.dataset.action,s=active();
+ if(id==='retry-sync'){conflict=false;render();sync();return}
  if(id==='export'){downloadJournal();return}
  if(id?.startsWith('choose-')&&!s){
    const slot=upcomingPlan().find(w=>w.at===Number(id.slice(7)));
