@@ -40,7 +40,9 @@ topic rename/split/merge by assigning complete replacement topic lists to suppli
 Produce:
 - summary: one or two sentences on what the conversation was about and what was decided or done.
 - observations: at most 8 new, durable things worth remembering. Skip small talk, device commands
-  with no lasting meaning, and anything already recorded. Label each honestly:
+  with no lasting meaning, and anything already recorded. Prioritize concrete facts the user
+  explicitly asked Nova to remember, including test facts. Cite the user's exact words
+  containing the fact, which may be in a different turn from the request. Label each honestly:
   statement = the user said it; outcome = something that happened (a plan kept or missed, a task
   done); inference = your tentative reading; pattern = only when several observations (cite them
   in evidence) support it. Never record secrets, credentials or account numbers.
