@@ -360,3 +360,74 @@ def test_uncertain_calendar_write_is_not_replayed(owner):
             db.execute("SELECT state FROM calendar_operations").fetchone()[0]
             == "pending"
         )
+
+
+@pytest.mark.asyncio
+async def test_calendar_categories_and_clarification(owner, monkeypatch):
+    from app import bootstrap, calendar_categories, calendar_service, sessions, store
+
+    store.atomic_write(
+        store.path("calendar/direct.json"),
+        '{"a":"Spiritual","b":"School","c":"Personal","d":"Work","e":"BYX Brotherhood"}',
+    )
+    phone = devices.enroll(
+        "calendar-phone", ["calendar.write", "calendar.read", "nova.memory"]
+    )[0]
+    calls = []
+
+    async def send(operation, args):
+        assert operation == "direct"
+        calls.append(args)
+        return {"status": "created"}
+
+    monkeypatch.setattr(calendar_service, "_call", send)
+    sid = sessions.create("text", phone.id)
+    key = "th_" + sid
+
+    async def add(
+        title, text, calendar=None, thread=key, device=phone, start="2026-12-23"
+    ):
+        args = dict(operation="create", title=title, start=start, end="2026-12-24")
+        if calendar:
+            args["calendar"] = calendar
+        if device == phone and thread == key:
+            sessions.add_turn(sid, "user", text)
+        ctx = tools.CallContext(device, thread, uuid4().hex, text)
+        return (await dispatch.call("calendar_direct", args, ctx))["result"]["status"]
+
+    for title in ("Holy Hour", "Spiritual direction"):
+        assert await add(title, "Add " + title + " tomorrow") == "created"
+        assert calls[-1]["calendar"] == "Spiritual"
+    assert not calendar_categories.examples(phone)
+    assert (
+        await add("Meeting", "Add a meeting tomorrow", "Personal")
+        == "calendar_required"
+    )
+    other = devices.enroll("calendar-other", ["calendar.write", "calendar.read"])[0]
+    assert await add("Meeting", "School", "School", device=other) == "approval_needed"
+    assert await add("Meeting", "School", "School", thread="other") == "approval_needed"
+    assert await add("Meeting", "School", "School", start="2026-12-22") == "created"
+    assert calls[-1]["start"] == "2026-12-23"
+    assert calls[-1]["calendar"] == "School"
+    assert await add("Meeting", "School", "School") == "approval_needed"
+    assert (
+        await add("Study circle", "Add study circle to Work tomorrow", "Personal")
+        == "created"
+    )
+    assert calls[-1]["calendar"] == "Work"
+    assert (
+        await add("Study circle", "Schedule study circle tomorrow", thread="next")
+        == "created"
+    )
+    assert calls[-1]["calendar"] == "Work"
+    for prompt in (
+        bootstrap.live_voice_instructions(phone),
+        bootstrap.classic_instructions(phone),
+    ):
+        assert "Calendar category for Study circle: Work" in prompt
+    assert await add("Holy Hour", "Add holy hour to Personal tomorrow") == "created"
+    assert calls[-1]["calendar"] == "Personal"
+    assert await add("Call", "Add a call tomorrow") == "calendar_required"
+    sessions.add_turn(sid, "user", "Never mind")
+    assert await add("Call", "School") == "approval_needed"
+    assert not calendar_categories.examples(other)

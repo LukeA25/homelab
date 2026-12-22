@@ -1147,7 +1147,7 @@ capabilities:
     summary: Carry out direct single-event requests on selected calendars.
     description: >-
       Prefer this tool for an explicit request to add or edit one event. Use the named
-      calendar or infer the obvious destination. Ask only for details that cannot be
+      calendar or infer the obvious destination. For ambiguous creates omit calendar and ask when calendar_required. For edits keep the source calendar. Ask only for details that cannot be
       resolved from the request and context. Require exact uid, etag and instance from
       live search for edits. If the tool returns approval_needed, use the approval
       path once. Never retry an uncertain result without checking.
@@ -1166,7 +1166,7 @@ capabilities:
         new_title: {type: string, minLength: 1, maxLength: 300}
         new_start: {type: string, maxLength: 40}
         new_end: {type: string, maxLength: 40}
-      required: [operation, calendar, title, start, end]
+      required: [operation, title, start, end]
       additionalProperties: false
 
   - name: calendar_series_create

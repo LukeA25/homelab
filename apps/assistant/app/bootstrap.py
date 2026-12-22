@@ -116,12 +116,17 @@ def job_context(device):
 
 
 def briefing(device: Device) -> str:
+    from . import calendar_categories
+
     caps = registry.for_device(device)
     parts = [
         live_state(),
         "## What you can do from this device\n" + (registry.summary(caps) or "- Nothing beyond conversation."),
         "## Persona\n" + (context_files.read("persona") or "(empty)"),
     ]
+    categories = calendar_categories.instructions(device)
+    if categories:
+        parts.append(categories)
     if device.allows("nova.profile"):
         parts.append("## User profile\n" + (context_files.read("profile") or "(empty)"))
     if device.allows("nova.memory"):

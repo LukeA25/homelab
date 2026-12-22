@@ -420,9 +420,29 @@ async def create_event(args, ctx):
 
 
 async def direct(args, ctx):
+    from . import calendar_categories as categories
     from .calendar_changes import direct_request
 
-    if not direct_request(args, ctx):
+    if args["operation"] == "create":
+        draft = categories.consume(ctx)
+        calendar, chosen = categories.choose(args, ctx)
+        if direct_request(args, ctx):
+            if not calendar:
+                return categories.clarify(args, ctx)
+        elif draft and chosen and (ctx.user_text or "").strip(" .!?").casefold() in {
+            calendar.casefold(), "use " + calendar.casefold(), calendar.casefold() + " please",
+            "my " + calendar.casefold() + " calendar", calendar.casefold() + " calendar",
+        }:
+            args = draft
+        else:
+            return {"ok": False, "status": "approval_needed",
+                    "error": "Use the approval-based calendar tool."}
+        args = dict(args, calendar=calendar)
+        result = await _call("direct", args)
+        if chosen and result.get("status") == "created":
+            categories.remember(args, ctx)
+        return result
+    if not args.get("calendar") or not direct_request(args, ctx):
         return {
             "ok": False,
             "status": "approval_needed",
