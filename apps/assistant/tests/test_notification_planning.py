@@ -207,3 +207,31 @@ async def test_checkin_is_intent_only_and_owned(monkeypatch):
         assert notifications.respond(key, notifications.Intent(decision=answer), phone)["decision"] == "no"
     await notifications.release(None, timezone.utc)
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_app_samples_use_focus_and_open_each_app(monkeypatch):
+    from datetime import timezone
+    import httpx
+
+    phone, _ = devices.enroll("phone", ["app.home", "app.homework", "app.gym"])
+    monkeypatch.setenv("NOVA_PUSH_TOKEN", "fixture")
+    notifications.select_primary(enrollment(phone, "fixture"), phone)
+    notifications.queue_app_samples()
+    with closing(store.connect("events.db")) as db:
+        db.execute("INSERT INTO focus VALUES(1,1,?)", (time.time(),))
+    paths = []
+
+    async def send(self, url, **kwargs):
+        paths.append(kwargs["json"]["url"])
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"delivered": 1, "failed": 0})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", send)
+    await notifications.release(None, timezone.utc)
+    assert paths == []
+    with closing(store.connect("events.db")) as db:
+        db.execute("UPDATE focus SET enabled=0")
+    for _ in range(3):
+        await notifications.release(None, timezone.utc)
+    assert sorted(paths) == ["/gym/", "/homework/"]

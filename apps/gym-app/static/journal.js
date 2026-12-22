@@ -18,7 +18,7 @@ if(navigator.locks){
 const baseTargets=structuredClone(rules.directTargets),baseIndirect=structuredClone(rules.indirectTargets);
 const storage = 'gym-journal-v1';
 let book = JSON.parse(localStorage.getItem(storage) || '{"events":[],"revision":0}');
-let tab = book.events.some(e=>e.kind==='start' && !book.events.some(f=>f.kind==='finish' && f.session===e.session))?'Train':'Home', routine = Object.keys(rules.templates)[0], minutes = '45', exercise = '';
+let tab = 'Train', routine = Object.keys(rules.templates)[0], minutes = '45', exercise = '';
 let coachReply=null, coachBusy=false, reports=[];
 let syncing = false, conflict = false;
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -279,11 +279,12 @@ function render(){
    rules.indirectTargets[entry.name]=entry.indirect;
  }
  const s=active();
- document.querySelector('nav').innerHTML=['Home','Train','Body','Progress','Coach'].map(name=>'<button data-tab="'+name+'" '+(name===tab?'aria-current="page"':'')+'><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+navPaths[name]+'"></path></svg>'+name+'</button>').join('');
+ const home = '<a href="https://nova.home.arpa/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+navPaths.Home+'"></path></svg>Home</a>';
+ document.querySelector('nav').innerHTML=home+['Train','Body','Progress','Coach'].map(name=>'<button data-tab="'+name+'" '+(name===tab?'aria-current="page"':'')+'><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+navPaths[name]+'"></path></svg>'+name+'</button>').join('');
  let html=s && tab!=='Train'?action('train','Return to workout',true):'';
  const history=finished().reverse();
  if(!Object.hasOwn(templates(),routine))routine=Object.keys(templates())[0];
- if(tab==='Home'||(tab==='Train'&&!s)){
+ if(tab==='Train'&&!s){
    if(!s)html+=workoutPreview();
    html+=weeklyAttendance(history);
    if(history.length)html+=row('Last session',history[0].routine+' / '+date(history[0].at));

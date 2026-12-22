@@ -141,3 +141,7 @@ Home gains Gym routing and a selected iPhone destination. Gym and Homework use t
 - Added root `AGENTS.md` with the Nova-critical runtime dependency inventory, approval rules, recovery path and capability-index maintenance rules.
 - Added `docs/OPERATIONS_POLICY.md` (what an operations agent may do automatically versus with approval) and `docs/nova/IMPLEMENTATION_PLAN.md` (Nova V1 inventory, decisions and phases).
 - Baseline: services as listed in `README.md`, plus `assistant` (port 8006, deployed manually), `notify` (8008) and `learning-app` (8009). No runtime changes.
+
+## Phase 2 phone acceptance fixes
+
+Gym opens on Train and its Home link returns to NOVA Home. Operators can queue labeled Homework and Gym samples through the normal Focus and phone selection checks without creating an assignment or a review.

@@ -1,4 +1,4 @@
-const cacheName = "gym-shell-11";
+const cacheName = "gym-shell-12";
 const shell = ['/', '/journal.js', '/journal.css', '/rules.json', '/training.mjs', '/body.mjs'].map(path => new URL(path.slice(1), self.registration.scope).pathname);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)));

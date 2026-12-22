@@ -42,7 +42,7 @@ def record_homework(db, job, count, now):
     schema(db)
     personal = db.execute("SELECT 1 FROM sqlite_master WHERE name='personal_reminders'").fetchone()
     exclude = "AND event NOT IN (SELECT id FROM personal_reminders)" if personal else ""
-    db.execute(f"UPDATE notifications SET status=? WHERE day=? AND status='queued' AND event NOT LIKE 'gym:%' {exclude}",
+    db.execute(f"UPDATE notifications SET status=? WHERE day=? AND status='queued' AND event NOT LIKE 'gym:%' AND event NOT LIKE 'sample:%' {exclude}",
                ("superseded" if count else "cancelled", job["local_day"]))
     if count:
         db.execute("""INSERT INTO notifications(event,day,created,expires,status)
@@ -189,6 +189,24 @@ def submit_review(body: GymReview, authorization: str = Header(default="")):
     return {"queued": True, "event": key}
 
 
+def queue_app_samples():
+    """Queue a temporary pair for operator validation without changing app records."""
+    now = time.time()
+    day = datetime.fromtimestamp(now, nova_config.zone()).date().isoformat()
+    batch = secrets.token_hex(8)
+    events = [f"sample:{app}:{batch}" for app in ("homework", "gym")]
+    with closing(store.connect("events.db")) as db, db:
+        schema(db)
+        db.execute("BEGIN IMMEDIATE")
+        primary = db.execute("SELECT device FROM push_primary").fetchone()
+        device = devices.get_active(primary["device"]) if primary else None
+        if not device or not all(device.allows(scope) for scope in ("app.home", "app.homework", "app.gym")):
+            raise RuntimeError("Select an iPhone with access to Home, Homework and Gym")
+        db.executemany("INSERT INTO notifications(event,day,created,expires,status) VALUES(?,?,?,?,'queued')",
+                       [(event, day, now, now + 3600) for event in events])
+    return events
+
+
 async def release(check_homework, zone):
     token = os.getenv("NOVA_PUSH_TOKEN")
     destination, target = "nova", "/homework/"
@@ -203,12 +221,13 @@ async def release(check_homework, zone):
         row = db.execute(f"SELECT * FROM notifications WHERE status='queued' {ready} ORDER BY created LIMIT 1").fetchone()
     if row is None:
         return
-    gym = row["event"].startswith("gym:")
+    sample = row["event"].startswith(("sample:homework:", "sample:gym:"))
+    gym = row["event"].startswith(("gym:", "sample:gym:"))
     personal = False
     if has_personal:
         with closing(store.connect("events.db")) as db:
             personal = db.execute("SELECT 1 FROM personal_reminders WHERE id=?", (row["event"],)).fetchone() is not None
-    remaining = True if personal or gym else await check_homework(row["day"], zone)
+    remaining = True if personal or gym or sample else await check_homework(row["day"], zone)
     with closing(store.connect("events.db")) as db:
         db.execute("BEGIN IMMEDIATE")
         now = time.time()
@@ -220,7 +239,12 @@ async def release(check_homework, zone):
             scope = "app.gym" if gym else "app.home" if personal else "app.homework"
             if not device or not device.allows("app.home") or not device.allows(scope):
                 return
-        if gym:
+        if sample:
+            app = "Gym" if gym else "Homework"
+            target = "/gym/" if gym else "/homework/"
+            payload = {"title": f"{app} test notification", "body": f"Tap to open {app} in NOVA Home.",
+                       "tag": row["event"]}
+        elif gym:
             target = "/gym/"
             payload = {"title": "Weekly gym review", "body": "Open Progress in Gym for your review.",
                        "tag": row["event"]}
