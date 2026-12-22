@@ -143,7 +143,11 @@ async def _approve_ops_request(args: dict[str, Any], ctx: CallContext) -> Any:
 
 
 async def _search_memory(args: dict[str, Any], ctx: CallContext) -> Any:
-    hits = sessions.search(args["query"], limit=8)
+    from . import facts, migrations
+    if migrations.active():
+        return {"results": sessions.search(args["query"], limit=8, device_id=ctx.device.id),
+                "memories": facts.search(ctx.device, args["query"], limit=4)}
+    hits = sessions.search(args["query"], limit=8, device_id=ctx.device.id)
     return {"results": hits, "note": "Snippets mark matches with [brackets]."} if hits else {"results": [], "note": "Nothing found."}
 
 
@@ -159,8 +163,30 @@ async def _read_user_model(args: dict[str, Any], ctx: CallContext) -> Any:
 async def _recent_conversations(args: dict[str, Any], ctx: CallContext) -> Any:
     return {"conversations": [
         {"id": s["id"], "mode": s["mode"], "started_at": s["started_at"], "summary": s["summary"] or "(not summarized yet)"}
-        for s in sessions.recent(limit=args.get("limit", 5))
+        for s in sessions.recent(limit=args.get("limit", 5), device_id=ctx.device.id)
     ]}
+
+
+async def _forget_memory(args, ctx):
+    from . import facts, knowledge
+    if not ctx.approval_id:
+        return {"ok": False, "error": "Confirmation required"}
+    with knowledge.connection() as db:
+        try:
+            if facts.lookup(db, args["id"])["revision"] == args["revision"]:
+                return {"status":"queued", "notice":"Close active conversations to finish deletion."}
+        except LookupError:
+            pass
+    return {"ok":False,"error":"Reload this memory before deleting"}
+
+
+async def _correct_memory(args, ctx):
+    from . import facts
+    try:
+        facts.correct(args["id"], args["revision"], args["text"], ctx.device)
+        return {"ok": True}
+    except (LookupError, ValueError):
+        return {"ok": False, "error": "Reload this memory before editing"}
 
 
 async def _note_observation(args: dict[str, Any], ctx: CallContext) -> Any:
@@ -168,7 +194,7 @@ async def _note_observation(args: dict[str, Any], ctx: CallContext) -> Any:
         args["text"], kind=args["kind"], topics=args.get("topics"),
         source={"type": "conversation", "session": ctx.session_id, "device": ctx.device.id, "evidence": ctx.user_text},
     )
-    return {"ok": True, "id": record["id"]}
+    return {"ok": True, "id": record["id"]} if record else {"ok": False, "error": "Suppressed memory"}
 
 
 async def _get_settings(args: dict[str, Any], ctx: CallContext) -> Any:
@@ -259,6 +285,8 @@ HANDLERS: dict[str, Handler] = {
     "search_memory": _search_memory,
     "read_user_model": _read_user_model,
     "recent_conversations": _recent_conversations,
+    "forget_memory": _forget_memory,
+    "correct_memory": _correct_memory,
     "note_observation": _note_observation,
     "list_reminders": _list_reminders,
     "change_automation": _change_automation,

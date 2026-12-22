@@ -158,6 +158,10 @@ def memory_sync():
             state = {"pending": "queued", "running": "running", "done": "succeeded",
                      "failed": "failed"}.get(r["memory_status"])
             if not state:
+                if r["memory_status"] == "skipped":
+                    existing = db.execute("SELECT status FROM jobs WHERE id=?", (key,)).fetchone()
+                    if existing and existing[0] in ("queued", "running", "retry_wait"):
+                        change(db, key, "succeeded", reason="No extraction needed")
                 continue
             if state == "queued" and r["memory_attempts"]:
                 state = "retry_wait"
@@ -177,6 +181,24 @@ async def reconcile():
             AND kind != 'memory' ORDER BY coalesce(lease,0) LIMIT 20""").fetchall()
     for r in rows:
         if r["lease"] and r["lease"] > time.time():
+            continue
+        if r["kind"] == "forget_memory":
+            from . import chat, live, facts, devices
+            if chat.running or live._ACTIVE or live._STARTING:
+                continue
+            entry = approvals.get(r["id"])
+            owner = devices.get_active(r["device"])
+            with transaction(False) as db:
+                binding = db.execute("SELECT digest FROM approval_bindings WHERE id=?", (r["id"],)).fetchone()
+            valid = (entry and entry["capability"] == "forget_memory" and entry["status"] == "running"
+                     and entry["device_id"] == r["device"] and owner and owner.allows("nova.memory")
+                     and binding and binding[0] == approvals.binding(entry))
+            try:
+                if valid:
+                    facts.forget(entry["args"]["id"], entry["args"]["revision"], receipt=r["id"])
+            except (LookupError, ValueError):
+                valid = False
+            approvals.record_result(r["id"], bool(valid), {"removed":bool(valid)})
             continue
         now = time.time()
         with transaction() as db:
@@ -205,7 +227,7 @@ async def reconcile():
 def beat(service):
     with transaction() as db:
         db.execute("INSERT OR REPLACE INTO service_heartbeats VALUES(?,?,?,?)",
-                   (service, os.getenv("NOVA_REVISION", "unknown"), int(os.getenv("NOVA_PROTOCOL", "2")), time.time()))
+                   (service, os.getenv("NOVA_REVISION", "unknown"), int(os.getenv("NOVA_PROTOCOL", "3")), time.time()))
 
 
 def require_gateway_pair():
@@ -214,7 +236,7 @@ def require_gateway_pair():
     with transaction(False) as db:
         gateway = db.execute("SELECT * FROM service_heartbeats WHERE service='gateway'").fetchone()
     if (not gateway or revision in (None, "", "unknown") or revision != gateway["revision"]
-            or gateway["protocol"] != 2 or os.getenv("NOVA_PROTOCOL", "2") != "2"):
+            or gateway["protocol"] != 3 or os.getenv("NOVA_PROTOCOL", "3") != "3"):
         raise RuntimeError("No compatible gateway release recorded")
 
 

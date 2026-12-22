@@ -62,9 +62,9 @@ def live_state() -> str:
     return f"Now: {now:%A, %B} {now.day}, {now:%Y}, {now:%-I:%M %p} ({tz.key})."
 
 
-def _recent() -> str:
+def _recent(device) -> str:
     lines = []
-    for s in sessions.recent(limit=3):
+    for s in sessions.recent(limit=3, device_id=device.id):
         if s.get("summary"):
             when = datetime.fromtimestamp(s["started_at"], nova_config.zone())
             lines.append(f"- {when:%a %b} {when.day}: {s['summary']}")
@@ -101,7 +101,7 @@ def briefing(device: Device) -> str:
     work = job_context(device)
     if work:
         parts.append("## Confirmed job states\n" + work)
-    recent = _recent() if device.allows("nova.memory") else ""
+    recent = _recent(device) if device.allows("nova.memory") else ""
     if recent:
         parts.append("## Recent conversations\n" + recent)
     return "\n\n".join(parts)
@@ -123,10 +123,5 @@ def live_voice_instructions(device: Device) -> str:
     return (
         LIVE_VOICE
         + "\n"
-        + live_state()
-        + "\n\n## Persona\n"
-        + (context_files.read("persona") or "(empty)")
-        + ("\n\n## User profile\n" + (context_files.read("profile") or "(empty)")
-           if device.allows("nova.profile") else "")
-        + "\n"
+        + briefing(device)
     )

@@ -55,6 +55,7 @@ function JobLine({ job, refresh }: { job: Job; refresh: () => void }) {
 }
 
 export function WorkStatus() {
+  const [announcement, announce] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [message, setMessage] = useState("");
   const [generation, restart] = useState(0);
@@ -82,6 +83,7 @@ export function WorkStatus() {
       stream.addEventListener("reset", refresh);
       stream.addEventListener("job", event => {
         const next: Job = JSON.parse((event as MessageEvent).data);
+        if (done(next)) announce(next.title + " · " + labels[next.status]);
         setJobs(old => old.some(j => j.id === next.id && j.revision >= next.revision)
           ? old : [next, ...old.filter(j => j.id !== next.id)]);
       });
@@ -102,7 +104,9 @@ export function WorkStatus() {
   const recent = jobs.filter(done).slice(0, 3);
   const headline = active.length ? active.length + " active" : "Recent work";
   return <>
-    {createPortal(message || (active.length ? headline : ""), document.getElementById("voice-work")!)}
+    {createPortal(message || (active.length ? headline : announcement), document.getElementById("voice-work")!)}
+    {document.getElementById("chat-work") && createPortal(
+      message || (active.length ? headline : announcement), document.getElementById("chat-work")!)}
     <div role="status" className="work-note">{message || (jobs.length ? headline : "")}</div>
     {active.map(job => <JobLine key={job.id} job={job} refresh={refresh} />)}
     {!!recent.length && <details className="job-history">

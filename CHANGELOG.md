@@ -2,6 +2,10 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 3 · local candidate
+
+Adds device-owned voice and text threads, saved-turn recall, Home chat, evidence-backed memory edits, usage reporting, bounded first-audio capture and an offline export importer. The paired gateway and engine require schema and protocol 3. See [Phase 3 recovery and acceptance](docs/nova/PHASE_3.md). Existing Phase 2 services remain live. Automatic association stays disabled after the synthetic quality check.
+
 ## NOVA V2 Phase 2 · local candidate
 
 Home gains Gym routing and a selected iPhone destination. Gym and Homework use the Focus-aware outbox. Adds scoped app and telemetry tools, approved conditional calendar changes, check-in cards and Investments render recovery. Requires paired gateway and engine migration, app checkpoints and separate service credentials. [Release and recovery](docs/nova/PHASE_2.md). No deployment.

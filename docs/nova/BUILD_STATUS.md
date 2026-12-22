@@ -144,3 +144,25 @@ The iPhone accepted a reminder with Focus off. Both Focus transitions reached NO
 **App links accepted · 2026-12-22 UTC.** On the selected iPhone, Luke tapped both queued samples and confirmed they opened Homework and Gym under NOVA Home. Luke also confirmed the Gym navigation Home button returned to NOVA Home. The sample notifications tested delivery and routing. Cancellation of real homework reminders after assignment completion remains a separate check.
 
 **Homework reminder accepted · 2026-12-22 UTC.** Luke received the scheduled homework reminder after DND cleared and then completed the assignment. The live outbox recorded one accepted submission. The 8 p.m. Central check found zero open assignments due that night and canceled the 10 p.m. and 11 p.m. checks. This verifies delivery after Focus and suppression of later reminders after completion. The separate case of completing an assignment while its first notification is held in the queue remains covered by the automated recheck test.
+
+## Phase 3 · memory, continuity, voice and text
+
+Local branch nova-v2-phase-3 from 3d988e9. P3-01 restore and migration safety,
+02 durable threads, 03 structured knowledge, 04 extraction, 05 shared recall,
+06 text and switching, 07 corrections and deletion, 08 first audio, 09 usage,
+10 completion events, 11 import, 12 retrieval benchmarks. Keep Phase 2 online.
+Exit requires separate automated, deployment and physical evidence including A01–A04.
+
+### Phase 3 local candidate · 2026-12-22 UTC
+
+**Source** — [Phase 3 runbook](PHASE_3.md). Schema and protocol 3 retain Phase 1 and 2 checksums. Threads resume within 15 minutes on the same authorized device. Both voice models receive saved turns and pending summary status. Home adds streaming text, history, Memory and Usage. The importer is host-only. The stronger route has a $5 monthly allowance within the existing voice-budget check. These are candidate defaults.
+
+**Automated** — 155 assistant tests passed including a two-second simulated reconnect, actual live payload construction with a fake provider, grouping text turns, check-in replies, approved deletion, category revisions, escalation reservations and synthetic export resume. The expanded smoke subset passed 92 tests plus deployment guards and backup checks. Existing deprecation warnings remain. Dashboard production build, audio frame ordering and cancellation tests, Playwright Home fixtures at 390 and 1440 px, Caddy adaptation and diff checks passed.
+
+**Recovery** — A disposable copy from schema 2 passed two upgrades and isolated rollback and restored schema 3 checks. All 29 copied files verified. Retained original rows include 61 sessions, 514 turns and 39 memories. The rehearsal produced 61 thread mappings and 42 versioned summaries. A new encrypted quiesced checkpoint is required at release.
+
+**Ranking** — 504 synthetic records, 100 trials per condition. Sparse hybrid cold p50/p95 7.15/9.45 ms and warm 0.69/0.87 ms with 14,708 KiB peak process RSS. Concurrent smoke test load gave 7.75/10.38 ms cold and 0.68/0.87 ms warm. Weekend and résumé associations missed relevant projects. Exact name recall added an irrelevant project. Automatic retrieval remains disabled. A real concurrent agent and voice benchmark is still outstanding.
+
+**Deployment** — None. No push, live migration, service interruption, provider calls for generation or real export processing. Phase 2 stays live.
+
+**Device** — Pending A01–A04 and Phase 2 carryover checks. Measure microphone capture, model access, provider response latency, estimates, background completion and actual recall on iPhone and laptop. The phase exit gate stays open.

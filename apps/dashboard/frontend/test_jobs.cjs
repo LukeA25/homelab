@@ -35,6 +35,17 @@ async function check(browser, width) {
       job = { ...job, revision: 2, status: "canceled", cancelable: false };
       return route.fulfill({ json: { status: "success" } });
     }
+    if (file === "/api/v2/threads") return route.fulfill({json:req.method() === "GET"
+      ? [{id:"th_test",updated:1700000000}] : {id:"th_test"}});
+    if (file === "/api/v2/threads/th_test") return route.fulfill({json:{turns:[
+      {id:1,role:"user",text:"Remember a red glider"}],cursor:0}});
+    if (file === "/api/v2/threads/th_test/turns") {
+      assert.equal(req.postDataJSON().text,"Recall");
+      return route.fulfill({json:{state:"running"}});
+    }
+    if (file === "/api/v2/memory") return route.fulfill({json:[
+      {id:"example",ts:"2026-01-01",text:"Flight training",topics:["Projects"],history:[],evidence:[]}]});
+    if (file === "/api/v2/usage") return route.fulfill({json:{models:{text:"fixture"},budget:{month_usd:1},calls:[]}});
     return route.abort();
   });
   await page.goto("https://nova.home.arpa/");
@@ -58,6 +69,18 @@ async function check(browser, width) {
     data: JSON.stringify({ ...j, id: "next", status: "running" })
   })), job);
   await work.getByText("In progress").waitFor();
+  await work.getByRole("button",{name:"Text",exact:true}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Remember a red glider").waitFor();
+  await dialog.getByPlaceholder("Message NOVA").fill("Recall");
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith("/turns")), dialog.getByText("Send").click()]);
+  await dialog.getByText("Close").click();
+  await work.getByText("Memory",{exact:true}).click();
+  await dialog.getByText("Flight training").waitFor();
+  await dialog.getByText("Close").click();
+  await work.getByText("Usage",{exact:true}).click();
+  await dialog.getByText(/Voice estimate/).waitFor();
+  await dialog.getByText("Close").click();
   assert.deepEqual(errors, []);
   await page.close();
   console.log("Home job checks passed at width", width);

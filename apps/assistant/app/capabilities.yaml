@@ -286,6 +286,42 @@ capabilities:
         limit: {type: integer, minimum: 1, maximum: 10}
       additionalProperties: false
 
+  - name: forget_memory
+    app: nova
+    scope: nova.memory
+    policy: approval
+    effect: write
+    summary: Permanently remove one remembered fact and its matching evidence after confirmation.
+    description: >-
+      Only on an explicit privacy request. Search first, describe the exact fact and ask for approval.
+      Queued deletion waits for active responses and live voice sessions to end.
+      Retained backups are separate. Never report completion until the job succeeds.
+    read_back: "Permanently forget {id} revision {revision}, including prior versions and matching transcript evidence, after active conversations end?"
+    parameters:
+      type: object
+      properties:
+        id: {type: string, minLength: 1, maxLength: 80}
+        revision: {type: integer, minimum: 1}
+      required: [id, revision]
+      additionalProperties: false
+
+  - name: correct_memory
+    app: nova
+    scope: nova.memory
+    policy: approval
+    effect: write
+    summary: Correct a remembered fact after checking its evidence and revision.
+    description: Use only on explicit correction. Use forget_memory for privacy deletion.
+    read_back: "Correct memory {id} to {text} and keep the previous value in history?"
+    parameters:
+      type: object
+      properties:
+        id: {type: string, minLength: 1, maxLength: 80}
+        revision: {type: integer, minimum: 1}
+        text: {type: string, minLength: 1, maxLength: 1000}
+      required: [id, revision, text]
+      additionalProperties: false
+
   - name: note_observation
     app: nova
     scope: nova.memory

@@ -78,13 +78,14 @@ async def _tool_loop(
     request_id: str,
     history: list[dict[str, Any]] | None = None,
     on_status: Any = None,
+    context="", stream_to=None, strong=False,
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None]:
     async def status(phase: str, **extra: Any) -> None:
         if on_status:
             await on_status({"type": "status", "phase": phase, **extra})
 
     approval_note = await settle_pending_approval(user_text, device, session_id, request_id)
-    instructions = bootstrap.classic_instructions(device, approval_note)
+    instructions = bootstrap.classic_instructions(device, approval_note) + context
     tools = registry.model_tools(registry.for_device(device))
     ctx = CallContext(device=device, session_id=session_id, request_id=request_id, user_text=user_text)
 
@@ -104,7 +105,8 @@ async def _tool_loop(
     available = {t["name"] for t in tools}
 
     async def respond() -> Any:
-        return await providers.current.reasoning(instructions=instructions, input_list=input_list, tools=tools)
+        return await providers.current.reasoning(instructions=instructions, input_list=input_list, tools=tools,
+            **({"stream_to": stream_to, "strong": strong} if stream_to else {}))
 
     response = await respond()
     for _ in range(4):
@@ -154,11 +156,12 @@ async def _tool_loop(
 async def _turn(
     text: str, *, device: Device, session_id: str | None, request_id: str, on_status: Any = None
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None]:
-    history = memory.get_history(session_id)
+    cache_key = json.dumps([device.id, session_id]) if session_id else None
+    history = memory.get_history(cache_key)
     reply, actions, proposal = await _tool_loop(
         text, device=device, session_id=session_id, request_id=request_id, history=history, on_status=on_status
     )
-    memory.append_turn(session_id, text, reply)
+    memory.append_turn(cache_key, text, reply)
     _record(device, session_id, text, reply, actions)
     return reply, actions, proposal
 

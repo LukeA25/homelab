@@ -59,7 +59,7 @@ def snapshot(source, target, *, databases_only=False):
         shutil.copytree(source / name, target / name, ignore=shutil.ignore_patterns("*.lock"))
     marker = source / "nova-release.json"
     if marker.exists():
-        if json.loads(marker.read_text()) != {"state": "active", "version": 1}:
+        if json.loads(marker.read_text()) not in [{"state": "active", "version": v} for v in (1, 2, 3)]:
             raise ValueError("Incomplete or unsupported cutover")
         shutil.copyfile(marker, target / marker.name)
     for name in FILES[:2]:
@@ -79,6 +79,11 @@ def rehearse(saved, restored):
     for name, required in DATABASES.items():
         if (saved / "nova-release.json").exists() and name in MIGRATED:
             required += ("schema_migrations", *MIGRATED[name])
+            version = json.loads((saved / "nova-release.json").read_text())["version"]
+            if version >= 2 and name == "events.db":
+                required += ("push_primary", "reminder_cards")
+            if version >= 3 and name == "conversations.db":
+                required += ("threads", "thread_sessions", "chat_requests", "model_usage", "session_summaries")
         counts = validate(saved / name, required)
         if counts != validate(restored / name, required):
             raise ValueError("Restored row counts differ")

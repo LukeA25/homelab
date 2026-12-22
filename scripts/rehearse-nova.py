@@ -33,7 +33,24 @@ def rehearse(source, scratch):
     output = scratch / "reverse"
     shutil.copytree(source, root)
     os.environ["NOVA_DATA_DIR"] = str(root)
-    check(not migrations.marker().exists(), "need a legacy checkpoint")
+    if migrations.marker().exists():
+        backup["rehearse"](source, scratch / "rollback")
+        for _ in range(2):
+            migrations.apply()
+            migrations.startup()
+            migrations.verify()
+        for name, tables in backup["DATABASES"].items():
+            for table in (*tables, *backup["MIGRATED"].get(name, ())):
+                check(rows(source / name, table) == rows(root / name, table), table)
+        check(len(rows(root / "conversations.db", "thread_sessions")) ==
+              len(rows(root / "conversations.db", "sessions")), "thread membership")
+        backup["snapshot"](root, scratch / "saved")
+        backup["rehearse"](scratch / "saved", scratch / "restored")
+        os.environ["NOVA_DATA_DIR"] = str(scratch / "restored")
+        migrations.startup()
+        migrations.verify()
+        print("Upgrade twice, retained histories, isolated rollback and upgraded restore verified")
+        return
     print("Legacy inventory", legacy.inventory())
     rules, evidence = automations.read_file(), list(legacy.records())
     for _ in range(2):

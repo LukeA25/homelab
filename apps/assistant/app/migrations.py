@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 import time
 
-from . import store
+from . import store, schema3
 
 MARKER = "nova-release.json"
-VERSION = 2
+VERSION = 3
 SCHEMA = {
     "nova.db": """
 CREATE TABLE IF NOT EXISTS approval_bindings(id TEXT PRIMARY KEY, digest TEXT NOT NULL);
@@ -87,6 +87,8 @@ def history(db, sql):
     expected = [(1, checksum(sql))]
     if sql == SCHEMA["events.db"]:
         expected.append((2, checksum(PUSH_SQL)))
+    if sql == SCHEMA["conversations.db"]:
+        expected.append((3, checksum(schema3.SQL)))
     if records != expected:
         raise RuntimeError("Incompatible schema history")
     return True
@@ -99,7 +101,7 @@ def verify(full=True):
                 raise RuntimeError("Invalid push selection schema")
             if not history(db, sql):
                 raise RuntimeError("Migration missing")
-            for statement in (sql + (";" + PUSH_SQL if name == "events.db" else "")).split(";"):
+            for statement in (sql + (";" + PUSH_SQL if name == "events.db" else schema3.SQL if name == "conversations.db" else "")).split(";"):
                 if statement.strip().startswith("CREATE TABLE"):
                     table = statement.split("(")[0].split()[-1]
                     if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
@@ -131,6 +133,13 @@ def source_digest():
                                  if p.exists() else None) for p in paths]))
 
 
+def upgrade_threads(db):
+    for statement in schema3.SQL.split(";"):
+        if statement.strip():
+            db.execute(statement)
+    db.execute("INSERT INTO schema_migrations VALUES(3,?,?)", (checksum(schema3.SQL), time.time()))
+
+
 def apply():
     from . import approvals, sessions, automations
     with store.file_lock(marker()):
@@ -148,6 +157,21 @@ def apply():
                     db.execute("BEGIN IMMEDIATE")
                     push_schema(db)
                     db.execute("INSERT OR IGNORE INTO schema_migrations VALUES(2,?,?)", (checksum(PUSH_SQL), time.time()))
+                state = {"version": 2, "state": "active"}
+                store.atomic_write(marker(), json.dumps(state))
+            if state in ({"version": 2, "state": "active"}, {"version": 3, "state": "upgrading"}):
+                for name in ("nova.db", "events.db"):
+                    if not migrated(name):
+                        raise RuntimeError("Missing schema")
+                with closing(store.connect("conversations.db")) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    rows = [tuple(r) for r in db.execute("SELECT version,digest FROM schema_migrations ORDER BY version")]
+                    pending = rows == [(1, checksum(SCHEMA["conversations.db"]))]
+                    if not pending:
+                        history(db, SCHEMA["conversations.db"])
+                    store.atomic_write(marker(), json.dumps({"version": 3, "state": "upgrading"}))
+                    if pending:
+                        upgrade_threads(db)
                 verify()
                 store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "active"}))
                 return
@@ -182,6 +206,8 @@ def apply():
                     from . import legacy
                     legacy.import_into(name, db)
                 db.execute("INSERT INTO schema_migrations VALUES (?,?,?)", (1, checksum(sql), time.time()))
+                if name == "conversations.db":
+                    upgrade_threads(db)
                 if name == "events.db":
                     push_schema(db)
                     db.execute("INSERT INTO schema_migrations VALUES(2,?,?)", (checksum(PUSH_SQL), time.time()))
@@ -220,7 +246,9 @@ def main():
         from . import legacy
         print(json.dumps(legacy.inventory()))
         for name in SCHEMA:
-            if name == "events.db" and marker().exists() and json.loads(marker().read_text()).get("version") == 1:
+            if name == "conversations.db" and marker().exists() and json.loads(marker().read_text()).get("version", 0) < 3:
+                print(name, "pending version 3 threads")
+            elif name == "events.db" and marker().exists() and json.loads(marker().read_text()).get("version") == 1:
                 print(name, "pending version 2 push selection")
             else:
                 print(name, "current" if (root / name).exists() and migrated(name) else "pending")

@@ -238,3 +238,33 @@ body.nova-home-page {
   padding: 10px 14px; min-height: 44px; margin: 4px; border: 1px solid #61809b;
   background: #1b3044; color: inherit; border-radius: 10px; cursor: pointer;
 }
+
+.conversation-bar, .conversation header, .conversation form {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.conversation-bar { margin-top: 8px; flex-wrap: wrap; }
+.conversation-bar button, .conversation button, #voice-text {
+  background: #183c2d; border: 1px solid var(--line); border-radius: 12px;
+  color: var(--mint); min-height: 44px; padding: 6px 10px;
+}
+.conversation-bar button { flex: auto; }
+.conversation[open] {
+  margin: auto; width: min(96vw, 580px); height: min(90dvh, 780px);
+  border: 1px solid var(--line); background: #11271e; color: var(--ink);
+  border-radius: 20px; display: flex; flex-direction: column; gap: 12px;
+  padding: 18px; overflow-wrap: anywhere;
+}
+.conversation::backdrop { background: #03100ace; }
+.conversation section { flex: 1; overflow: auto; overscroll-behavior: contain; }
+.conversation input:not([type=checkbox]), .conversation select {
+  background: #102219; border: 1px solid var(--line); padding: 10px; border-radius: 10px;
+  font-size: 16px; min-width: 0; color: var(--ink);
+}
+.conversation form input { flex: 1; }
+.conversation p { white-space: pre-wrap; margin: 10px 0; padding: 10px; }
+.conversation .user { background: #214739; border-radius: 14px; margin-left: 14%; }
+.conversation small { display: block; color: var(--mint); }
+.conversation article { border-bottom: 1px solid var(--line); padding: 14px 0; }
+.conversation summary { cursor:pointer; color:var(--muted); padding:10px 0; }
+.conversation [role=alert] { color: var(--amber); }
+.conversation button:disabled { opacity: .5; }

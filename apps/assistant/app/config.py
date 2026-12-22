@@ -43,7 +43,7 @@ def settings() -> dict:
         "quiet_hours_end": int(os.getenv("QUIET_HOURS_END", "7")),
         # Live voice. Models, prices, budget and limits are trusted configuration:
         # Nova cannot change them (see nova_config for what she can change).
-        "live_model": os.getenv("LIVE_MODEL", "gpt-live-1"),
+        "live_model": os.getenv("LIVE_MODEL", "gpt-live-1.2"),
         "live_backend_model": os.getenv("LIVE_BACKEND_MODEL", "gpt-6-luna"),
         "live_active_per_min": float(os.getenv("LIVE_ACTIVE_USD_PER_MIN", "0.05")),
         "live_paused_per_min": float(os.getenv("LIVE_PAUSED_USD_PER_MIN", "0.02")),

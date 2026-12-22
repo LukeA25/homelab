@@ -54,6 +54,7 @@ async def respond(
     instructions: str,
     input_list: list[Any],
     tools: list[dict[str, Any]],
+    stream_to=None, strong=False,
 ) -> Any:
     """Same Responses API path the finance consultant uses (gpt-5.4). tools are Responses function tools."""
     cfg = settings()
@@ -67,6 +68,21 @@ async def respond(
     effort = cfg.get("llm_reasoning") or "medium"
     if effort != "none":
         kwargs["reasoning"] = {"effort": effort}
+    if stream_to:
+        from . import routing
+
+        async def stream(model):
+            options = dict(kwargs, model=model, max_output_tokens=4096)
+            async with client.with_options(max_retries=0).responses.stream(**options) as events:
+                async for event in events:
+                    if event.type == "response.output_text.delta":
+                        await stream_to({"type": "delta", "text": event.delta})
+                final = await events.get_final_response()
+                if final.status != "completed":
+                    raise ValueError("Incomplete response")
+                return final
+
+        return await routing.run("text", stream, strong=strong, size=len(str(kwargs).encode()) + 4096)
     return await audit.measured("reasoning", cfg["llm_model"], client.responses.create(**kwargs))
 
 

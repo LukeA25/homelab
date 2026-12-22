@@ -77,7 +77,7 @@ def test_start_sends_bootstrap_and_scoped_tools(fake):
     async def run():
         out = await live.start(PHONE, OFFER)
         payload = fake.created["payload"]["session"]
-        assert payload["model"] == "gpt-live-1"
+        assert payload["model"] == "gpt-live-1.2"
         assert payload["audio"]["output"]["voice"] == nova_config.load()["voice"]
         backend = payload["delegation"]["responses"]
         assert backend["model"] == "gpt-6-luna" and backend["parallel_tool_calls"] is False
@@ -212,3 +212,22 @@ def test_live_endpoints_require_voice_scope(fake):
         assert c.post("/api/live/start", json={"sdp": "nonsense-sdp"}, headers={"X-Assistant-Token": phone}).status_code == 422
         r = c.get("/api/usage", headers={"X-Assistant-Token": phone})
         assert r.status_code == 200 and r.json()["budget"]["limit_usd"] == 40
+
+
+def test_phase_three_live_resume_payload(fake):
+    from app import migrations, threads
+    migrations.apply()
+    key = threads.select(PHONE)
+    sid = sessions.create("live", PHONE.id, thread=key)
+    sessions.add_turn(sid,"user","My drone is called Indigo")
+    sessions.end(sid,"closed")
+
+    async def run():
+        out = await live.start(PHONE, OFFER)
+        payload = fake.created["payload"]["session"]
+        assert out["thread_id"] == key
+        for target in (payload,payload["delegation"]["responses"]):
+            assert "My drone is called Indigo" in target["instructions"]
+            assert "pending" in target["instructions"]
+        await live.end(out["conversation_id"], PHONE)
+    asyncio.run(run())

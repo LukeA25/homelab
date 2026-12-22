@@ -52,6 +52,7 @@ export function CheckIn() {
           <button disabled={busy} onClick={() => load("no")}>No</button>
         </>}
         <button disabled={busy} onClick={() => dismiss(true)}>Talk to NOVA</button>
+        <button disabled={busy} onClick={() => {dismiss(); window.dispatchEvent(new CustomEvent("nova-text", {detail:{checkin:key}}));}}>Reply by text</button>
       </>}
     </>}
     <button onClick={() => dismiss()}>Close</button>

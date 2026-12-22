@@ -23,6 +23,7 @@ from .monitoring import router as monitoring_router
 from .notifications import router as notification_router
 from .planning import router as planning_router
 from .auth import issue_ws_ticket, require, require_ws
+from . import chat
 from .config import DEFAULT_LEGACY_TOKEN, settings
 from .devices import Device
 from .tools import CallContext
@@ -31,6 +32,7 @@ log = logging.getLogger("nova")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Nova gateway")
+app.include_router(chat.router)
 app.include_router(v2.router)
 app.include_router(monitoring_router)
 app.include_router(notification_router)
@@ -62,6 +64,7 @@ class Decision(BaseModel):
 
 
 class LiveOffer(BaseModel):
+    thread_id: str | None = Field(default=None, max_length=80)
     checkin: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     sdp: str = Field(min_length=10, max_length=20000)
 
@@ -86,6 +89,7 @@ async def _startup() -> None:
         log.warning("Imported ASSISTANT_DEVICE_TOKEN as device %s; revoke it after enrolling devices", devices.LEGACY_ID)
 
     if migrations.active():
+        chat.recover()
         jobs.beat("gateway")
         app.state.heartbeat = asyncio.create_task(jobs.heartbeat("gateway"))
 
@@ -95,6 +99,9 @@ async def _shutdown() -> None:
     if app.state.heartbeat:
         app.state.heartbeat.cancel()
         await asyncio.gather(app.state.heartbeat, return_exceptions=True)
+    for task in list(chat.running.values()):
+        task.cancel()
+    await asyncio.gather(*chat.running.values(), return_exceptions=True)
     await live.shutdown()
 
 
@@ -246,13 +253,14 @@ async def live_start(body: LiveOffer, request: Request, device: Device = Depends
     try:
         # Match Learning Grove's default live voice on NOVA Home.
         if request.url.hostname == "nova.home.arpa":
+            options = {"thread_id": body.thread_id} if body.thread_id else {}
             if body.checkin:
                 from .notifications import card
                 current = await asyncio.to_thread(card, body.checkin, device)
                 if current["expired"] or current["decision"]:
                     raise HTTPException(409, "Check-in closed")
-                return await live.start(device, body.sdp, voice=nova_config.voice(home=True), checkin=current)
-            return await live.start(device, body.sdp, voice=nova_config.voice(home=True))
+                return await live.start(device, body.sdp, **options, voice=nova_config.voice(home=True), checkin=current)
+            return await live.start(device, body.sdp, **options, voice=nova_config.voice(home=True))
         return await live.start(device, body.sdp)
     except live.LiveError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
@@ -300,8 +308,8 @@ async def get_last_turn_audio():
 
 
 @app.post("/api/session/clear")
-async def clear_session(_: Device = Depends(require()), header_session: str | None = Depends(_session)):
-    memory.clear(header_session)
+async def clear_session(device: Device = Depends(require()), header_session: str | None = Depends(_session)):
+    memory.clear(json.dumps([device.id, header_session]) if header_session else None)
     return {"ok": True, "session_id": header_session}
 
 

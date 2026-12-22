@@ -416,6 +416,13 @@ talk.onclick = () => {
   transition("opening");
   startConversation();
 };
+find("#voice-text").onclick = async () => {
+  const detail = liveVoice.current();
+  const closed = liveVoice.stop();
+  close.click();
+  await Promise.race([Promise.resolve(closed).catch(()=>{}), new Promise(resolve=>setTimeout(resolve,1500))]);
+  if (screen === "closing" || screen === "home") window.dispatchEvent(new CustomEvent("nova-text", {detail}));
+};
 close.onclick = () => {
   delete talk.dataset.checkin;
   liveVoice.stop();

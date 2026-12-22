@@ -1,9 +1,7 @@
-"""Append-only personal history: observations that back the user model.
+"""Evidence-backed observations. Legacy files remain append-only.
 
-Each record says what kind of evidence it is (a user statement, an observed
-outcome, a tentative inference, or a pattern supported by several of those),
-where it came from and when. The memory pass may rewrite the user-model
-summary, but never edits or removes these records.
+Schema 3 stores versions and provenance in conversations.db. Gateway edits
+and privacy deletions use facts.py. The engine only adds and classifies.
 """
 
 from __future__ import annotations
@@ -37,8 +35,7 @@ def add(text: str, *, kind: str, source: dict[str, Any], topics: list[str] | Non
     }
     if migrations.active():
         with knowledge.connection(write=True) as db:
-            knowledge.put(db, record)
-        return record
+            return knowledge.put(db, record)
     target = store.path(PATH)
     with store.file_lock(target):
         with open(target, "a", encoding="utf-8") as fh:

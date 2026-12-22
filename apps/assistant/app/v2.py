@@ -33,7 +33,7 @@ def health():
 
 def readiness():
     revision = os.getenv("NOVA_REVISION", "unknown")
-    protocol = int(os.getenv("NOVA_PROTOCOL", "2"))
+    protocol = int(os.getenv("NOVA_PROTOCOL", "3"))
     engine = None
     if migrations.active():
         with jobs.transaction(False) as db:
@@ -41,7 +41,7 @@ def readiness():
                                   ORDER BY updated DESC LIMIT 1""").fetchone()
     fresh = bool(engine and 0 <= time.time() - engine["updated"] < 30)
     compatible = bool(fresh and revision != "unknown" and engine["revision"] == revision
-                      and engine["protocol"] == protocol == 2)
+                      and engine["protocol"] == protocol == 3)
     held = bool(fresh and engine["service"] == "engine-held")
     return {"revision": revision, "protocol": protocol, "schema": migrations.VERSION if migrations.active() else 0,
             "engine_revision": engine["revision"] if engine else None, "engine_fresh": fresh,
