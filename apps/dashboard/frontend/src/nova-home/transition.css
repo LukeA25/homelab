@@ -205,6 +205,7 @@ body.nova-home-page {
     padding-top: calc(env(safe-area-inset-top) + clamp(8px, 1.8dvh, 17px));
     padding-bottom: max(env(safe-area-inset-bottom), 8px);
   }
+  .nova-home-page .home { overflow-y: auto; }
   .nova-home-page .brand img { width: clamp(30px, 4.7dvh, 40px); height: auto; aspect-ratio: 1; }
   .nova-home-page .talk { min-height: clamp(51px, 8dvh, 68px); margin-top: clamp(7px, 1.6dvh, 14px); padding-block: 6px; }
   .nova-home-page .home h2 { margin: clamp(7px, 2dvh, 18px) 0 clamp(4px, 1dvh, 8px); }
