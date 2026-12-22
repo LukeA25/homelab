@@ -468,3 +468,30 @@ async def test_text_greeting_has_invite_context(phone, monkeypatch):
     assert snapshot["request"]["end_reason"] == "checkin_completed"
     assert snapshot["turns"][-1]["text"] == "Check-in complete."
     assert notifications.card(card, phone)["state"] == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("words", ["Close this chat", "That's all I needed, thanks!"])
+async def test_chat_closes_current_session_after_reply(phone, monkeypatch, words):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from app import chat, providers
+
+    owner, _ = devices.enroll("chat-owner", ["nova.voice", "nova.memory"])
+    thread = chat.start(chat.Start(fresh=True), owner)["id"]
+
+    async def model(*, tools, input_list, **kwargs):
+        if input_list[-1].get("type") == "function_call_output":
+            return SimpleNamespace(output=[], output_text="Goodbye.")
+        assert any(t["name"] == "close_session" for t in tools)
+        return SimpleNamespace(output=[SimpleNamespace(
+            type="function_call", name="close_session", arguments="{}", call_id="close"
+        )])
+
+    monkeypatch.setattr(providers, "current", replace(providers.current, reasoning=model))
+    await chat.submit(thread, chat.Message(text=words, token="close-fixture"), owner)
+    if task := chat.running.get(thread):
+        await task
+    snapshot = chat.detail(thread, owner)
+    assert snapshot["request"]["end_reason"] == "assistant_closed"
+    assert snapshot["turns"][-1]["text"] == "Goodbye."

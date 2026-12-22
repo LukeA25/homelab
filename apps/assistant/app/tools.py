@@ -228,7 +228,18 @@ def _noargs(fn: Callable[[], Awaitable[Any]]) -> Handler:
     return handler
 
 
+async def _close_session(args, ctx):
+    from . import ending
+    intent = ending.intent(ctx.user_text)
+    if not ctx.session_id or not intent or (
+        intent == "wrap_up" and approvals.pending_for(ctx.device.id, ctx.session_id)
+    ):
+        return {"ok": False, "error": "Leave the conversation open."}
+    return {"status": "close_after_reply", "instruction": "Say a brief goodbye once and stop."}
+
+
 HANDLERS: dict[str, Handler] = {
+    "close_session": _close_session,
     "finance_budget": finance.ledger("budget"),
     "finance_categories": finance.ledger("categories"),
     "finance_investments": finance.ledger("investments"),

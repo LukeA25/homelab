@@ -9,6 +9,18 @@
 # read_back: required for approval; spoken back before the user says yes.
 
 capabilities:
+  - name: close_session
+    app: nova
+    scope: nova.voice
+    policy: automatic
+    effect: write
+    summary: Close this conversation after the final reply.
+    description: >-
+      Request closure of only this session after a brief farewell. Use for a direct
+      request or clear goodbye. Very rarely use for a definite wrap-up such as
+      "that's all I needed". Never for thanks alone, a pause, a question or a task result.
+    parameters: {type: object, properties: {}, additionalProperties: false}
+
   - name: get_rooms
     app: home
     scope: home.lights

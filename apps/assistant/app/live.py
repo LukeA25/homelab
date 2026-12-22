@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 
-from . import providers, approvals, audit, bootstrap, dispatch, nova_config, registry, reqctx, sessions
+from . import providers, approvals, audit, bootstrap, dispatch, ending, nova_config, registry, reqctx, sessions
 from .config import settings
 from .devices import Device
 from .tools import CallContext, parse_tool_args
@@ -32,7 +32,7 @@ from .tools import CallContext, parse_tool_args
 log = logging.getLogger("nova.live")
 
 TURN_GAP_S = 0.7
-CHECKIN_CONFIRMATION_GRACE_S = 1.25
+FINAL_REPLY_GRACE_S = 1.25
 _CHECKIN_FINISHED = re.compile(
     r"(?:^|[.!?]\s+)(?:done[,. ]+\s*)?(?:(?:your|the|this) )?"
     r"check[- ]?in (?:is |has been )?(?:now )?completed?\b",
@@ -109,9 +109,10 @@ class LiveSession:
         self.thinking = False
         self.user_speaking = False
         self.intro_requested = False
-        self.checkin_close_at = None
+        self.close_at = None
+        self.playing = False
         self.checkin_finishing = False
-        self.checkin_replied = False
+        self.final_reply = False
         self.completed_by_phrase = False
         self.active_tools: dict[str, str] = {}
         self.last_tool: str | None = None
@@ -182,11 +183,16 @@ class LiveSession:
                 await self._flush()
             if self.closing:
                 continue
-            if self.checkin_close_at is not None and now >= self.checkin_close_at:
-                self._close_completed_checkin()
+            # Bound a missing playback-stopped event without clipping an active transcript.
+            if self.playing and now - self.last_activity > 15 and not self.buf_at:
+                self.playing = False
+            if (self.close_at is not None and now >= self.close_at
+                    and not self.playing and not self.user_speaking and not self.buf_at
+                    and not self.active_tools):
+                self._finish_reply()
                 continue
             busy = any(not t.done() for t in self.tool_tasks)
-            if busy:
+            if busy or self.user_speaking or self.thinking:
                 self.last_activity = now
             elif now - self.last_activity >= self.idle_end_s:
                 asyncio.create_task(self.close("idle"))
@@ -226,14 +232,24 @@ class LiveSession:
             await self._delta("user", event.get("delta") or "")
         elif kind == "input_audio_buffer.speech_started":
             self.user_speaking = True
+            self._resume()
         elif kind == "input_audio_buffer.speech_stopped":
             self.user_speaking = False
+            self.last_activity = time.monotonic()
+        elif kind == "output_audio_buffer.started":
+            self.playing = True
+            self.last_activity = time.monotonic()
+        elif kind == "output_audio_buffer.cleared":
+            self.playing = False
         elif kind == "session.output_transcript.delta":
             await self._delta("assistant", event.get("delta") or "")
-            if self.checkin_close_at is not None and _CHECKIN_FINISHED.search(self.buf["assistant"].strip()):
-                self.checkin_replied = True
-        elif kind == "output_audio_buffer.stopped" and self.checkin_replied:
-            self._close_completed_checkin()
+            if self._is_final(self.buf["assistant"].strip()):
+                self.final_reply = True
+        elif kind == "output_audio_buffer.stopped":
+            self.playing = False
+            self.last_activity = time.monotonic()
+            if self.final_reply and not self.user_speaking and not self.active_tools:
+                self._finish_reply()
         elif kind == "response.event":
             await self._backend(event.get("event") or {})
         elif kind == "session.usage.updated":
@@ -253,6 +269,8 @@ class LiveSession:
     async def _delta(self, role: str, text: str) -> None:
         if not text:
             return
+        if role == "user" and text.strip():
+            self._resume()
         other = "assistant" if role == "user" else "user"
         if self.buf[other].strip():
             await self._flush()
@@ -266,11 +284,10 @@ class LiveSession:
             if not text:
                 continue
             sessions.add_turn(self.conv_id, role, text)
-            if (role == "assistant" and self.checkin_close_at is not None
-                    and _CHECKIN_FINISHED.search(text)):
+            if role == "assistant" and self._is_final(text):
                 # Some peers omit the audio-stopped event. Allow buffered speech to finish.
-                self.checkin_close_at = min(
-                    self.checkin_close_at, time.monotonic() + CHECKIN_CONFIRMATION_GRACE_S
+                self.close_at = min(
+                    self.close_at, time.monotonic() + FINAL_REPLY_GRACE_S
                 )
             if role=="user" and getattr(self,"checkin",None):
                 from . import invitations
@@ -279,7 +296,25 @@ class LiveSession:
                 self.last_user_text = text
                 if not self.closing and await self._complete_checkin_phrase(text):
                     continue
+                if not self.closing and ending.intent(text) == "explicit":
+                    self._arm_close()
+                    continue
                 await self._settle_approval(text)
+
+    def _resume(self):
+        if not self.checkin_finishing:
+            self.close_at = None
+            self.final_reply = False
+            self.last_user_text = None
+
+    def _arm_close(self):
+        if self.close_at is None:
+            self.close_at = time.monotonic() + 12
+            self.final_reply = False
+
+    def _is_final(self, text):
+        return bool(self.close_at is not None and text and
+                    (not self.checkin_finishing or _CHECKIN_FINISHED.search(text)))
 
     async def _complete_checkin_phrase(self, text):
         from . import invitations
@@ -292,8 +327,7 @@ class LiveSession:
             return False
         self.completed_by_phrase = True
         self.checkin_finishing = True
-        self.checkin_close_at = time.monotonic() + 12
-        self.checkin_replied = False
+        self._arm_close()
         await self._commentary("The gateway completed this check-in on the user's request. "
                                "Say 'Check-in complete' and stop. Do not call any tool.")
         if not self.thinking:
@@ -310,10 +344,10 @@ class LiveSession:
             sessions.add_turn(self.conv_id, "tool", note.splitlines()[0], tool="approval")
             await self._commentary("System update (from the gateway, not the user): " + note)
 
-    def _close_completed_checkin(self):
-        if self.checkin_close_at is not None and not self.closing:
-            self.checkin_close_at = None
-            asyncio.create_task(self.close("checkin_completed"))
+    def _finish_reply(self):
+        if self.close_at is not None and not self.closing:
+            self.close_at = None
+            asyncio.create_task(self.close("checkin_completed" if self.checkin_finishing else "assistant_closed"))
 
     def _completion_matches_checkin(self, name, args, out):
         if (name != "change_schedule" or args.get("action") != "complete" or
@@ -376,8 +410,10 @@ class LiveSession:
             })
             if self._completion_matches_checkin(name, args, out):
                 self.checkin_finishing = True
-                self.checkin_close_at = time.monotonic() + 12
-                self.checkin_replied = False
+                self._arm_close()
+            elif (name == "close_session" and out.get("ok") and
+                  ctx.user_text == self.last_user_text and not self.user_speaking):
+                self._arm_close()
             await self.send({"type": "response.create"})
         except Exception as exc:
             log.warning("could not return %s output for %s: %s", name, self.live_id, exc)
@@ -538,8 +574,9 @@ def status(conv_id: str) -> dict[str, Any] | None:
         "device_id": row["device_id"],
         "active": session is not None,
         "checkin_finishing": bool(session and session.checkin_finishing),
+        "closing": bool(session and session.closing),
         "checkin_closing": bool(session and session.checkin_finishing and session.closing),
-        "checkin_replied": bool(session and session.checkin_replied),
+        "checkin_replied": bool(session and session.checkin_finishing and session.final_reply),
         "thinking": bool(session and session.thinking),
         "active_tool": next(reversed(session.active_tools.values()), None) if session else None,
         "last_tool": session.last_tool if session else None,

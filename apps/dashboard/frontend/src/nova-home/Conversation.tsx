@@ -96,10 +96,10 @@ export function Conversation() {
       setBusy(state === "running");
       setStatus(state === "running" ? "Responding…" : state && state !== "done"
         ? "Reply " + state + ". Check completed actions before sending again." : "");
-      if (snapshot.request?.end_reason === "checkin_completed" &&
+      if (["assistant_closed", "checkin_completed"].includes(snapshot.request?.end_reason) &&
           snapshot.request.token === sentToken.current) {
         setBusy(true);
-        setStatus("Check-in complete");
+        setStatus(snapshot.request.end_reason === "checkin_completed" ? "Check-in complete" : "Conversation ended");
         timer = window.setTimeout(() => {
           close();
         }, 1400);
@@ -117,6 +117,13 @@ export function Conversation() {
     }).catch(e => { if (!stopped) { fail(e); setStatus(""); } });
     return () => { stopped = true; stream?.close(); clearTimeout(timer); };
   }, [thread?.id, generation, mode]);
+
+  // Match the gateway's ten-minute text timeout. Preserve unsent drafts.
+  useEffect(() => {
+    if (!thread || mode !== "Text" || busy || draft || retry || error) return;
+    const timer = window.setTimeout(close, 600_000);
+    return () => window.clearTimeout(timer);
+  }, [thread?.id, mode, busy, draft, retry, error, turns]);
 
   useEffect(() => { end.current?.scrollIntoView({block:"nearest"}); }, [turns,partial]);
 

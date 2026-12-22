@@ -15,7 +15,7 @@ function meter(context, stream) {
 }
 
 /** Connect the homepage to the gateway's existing WebRTC voice session. */
-export function createLiveVoice(audio, { onState, onCaption, onActivity, onCheckinClosed }) {
+export function createLiveVoice(audio, { onState, onCaption, onActivity, onSessionClosed }) {
   let active;
   let pendingOffer;
 
@@ -50,7 +50,7 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity, onCheck
     if (active !== session) return;
     const closeWindow = completed || Boolean(session.checkin);
     stop(message);
-    if (closeWindow) onCheckinClosed();
+    if (closeWindow) onSessionClosed();
   }
 
   async function poll(session) {
@@ -71,7 +71,9 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity, onCheck
       if (!info.active) {
         const message = info.ended_reason === "checkin_completed" ? "Check-in complete."
           : info.ended_reason === "idle" ? "Conversation ended after a quiet period." : "Conversation ended.";
-        endSession(session, message, info.ended_reason === "checkin_completed");
+        endSession(session, message, ["idle", "assistant_closed", "checkin_completed"].includes(info.ended_reason));
+      } else if (info.closing && !session.novaSpeaking) {
+        endSession(session, "Conversation ended.", true);
       } else if (info.checkin_closing ||
                  (session.playbackFinished && info.checkin_finishing && info.checkin_replied)) {
         endSession(session, "Check-in complete.", true);
@@ -233,7 +235,7 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity, onCheck
             if (session.checkin && session.id) void poll(session);
             break;
         }
-        if (message?.type === "session.closed") endSession(session, "Conversation ended. Tap to talk again.");
+        if (message?.type === "session.closed") endSession(session, "Conversation ended.", true);
         if (message?.type === "session.input_transcript.delta") onCaption("user", message.delta);
         if (message?.type === "session.output_transcript.delta") onCaption("assistant", message.delta);
       };

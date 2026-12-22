@@ -235,7 +235,7 @@ def test_phase_three_live_resume_payload(fake):
 
 @pytest.mark.parametrize("explicit_phrase,playback_event", [(False, True), (True, True), (True, False)])
 def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, explicit_phrase, playback_event):
-    monkeypatch.setattr(live, "CHECKIN_CONFIRMATION_GRACE_S", 0.05)
+    monkeypatch.setattr(live, "FINAL_REPLY_GRACE_S", 0.05)
     from datetime import UTC, datetime, timedelta
 
     from app import automations, invitations, migrations, notifications
@@ -269,13 +269,13 @@ def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, exp
         else:
             await session._tool({"name":"change_schedule","call_id":"complete",
                                  "arguments":'{"action":"complete","id":"test-invite"}'})
-        assert session.checkin_close_at is not None
+        assert session.close_at is not None
         assert live.status(out["conversation_id"])["checkin_finishing"]
         assert not live.status(out["conversation_id"])["checkin_replied"]
         assert not session.closing
         await session.handle({"type":"session.output_transcript.delta","delta":"Mark this check-in complete?"})
         await session.handle({"type":"output_audio_buffer.stopped"})
-        assert not session.checkin_replied and not session.closing
+        assert not session.final_reply and not session.closing
         await session._flush()
         fake.push({"type":"session.output_transcript.delta","delta":"Done, check-in complete."})
         if playback_event:
@@ -284,4 +284,49 @@ def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, exp
         assert sessions.get(out["conversation_id"])["end_reason"] == "checkin_completed"
         assert sessions.turns(out["conversation_id"])[-1]["text"] == "Done, check-in complete."
 
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("words", ["Please close this chat.", "That's all I needed, thanks."])
+def test_close_after_playback(fake, words):
+    async def run():
+        conv = (await live.start(PHONE, OFFER))["conversation_id"]
+        session = live._ACTIVE[conv]
+        await session.attached.wait()
+        await session._delta("user", words)
+        await session._flush()
+        if words.startswith("That"):
+            assert session.close_at is None
+            await session._tool({"name":"close_session","call_id":"closing","arguments":"{}"})
+        assert session.close_at
+        await session.handle({"type":"output_audio_buffer.started"})
+        await session._delta("assistant","Goodbye.")
+        await session._flush()
+        session.close_at = 0
+        await asyncio.sleep(.04)
+        assert not session.closing
+        await session.handle({"type":"session.output_transcript.delta","delta":" Take care."})
+        await session.handle({"type":"output_audio_buffer.stopped"})
+        await _settle(session.finished.is_set)
+        assert sessions.get(conv)["end_reason"] == "assistant_closed"
+        assert fake.sent_types().count("session.close") == 1
+    asyncio.run(run())
+
+
+def test_close_requires_clear_intent_and_respects_interruption(fake):
+    async def run():
+        conv = (await live.start(PHONE, OFFER))["conversation_id"]
+        session = live._ACTIVE[conv]
+        await session.attached.wait()
+        for words in ["Thanks!", "Don't close this chat", "Bye, wait a second", "What does goodbye mean?"]:
+            await session._delta("user", words)
+            await session._flush()
+            await session._tool({"name":"close_session","arguments":"{}"})
+            assert session.close_at is None
+        await session._delta("user","Goodbye")
+        await session._flush()
+        assert session.close_at
+        await session.handle({"type":"input_audio_buffer.speech_started"})
+        assert session.close_at is None
+        await live.end(conv,PHONE)
     asyncio.run(run())

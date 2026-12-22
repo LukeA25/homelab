@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import approvals, devices, knowledge, notifications, pipeline, routing, sessions, threads, v2
+from . import approvals, devices, ending, knowledge, notifications, pipeline, routing, sessions, threads, v2
 
 router = APIRouter(prefix="/api/v2")
 running = {}
@@ -91,13 +91,13 @@ def emit(db, key, token, payload):
     db.execute("INSERT INTO chat_events(thread,token,payload) VALUES(?,?,?)", (key, token, json.dumps(payload)))
 
 
-def finish(key, token, sid, state, *, checkin_completed=False):
+def finish(key, token, sid, state, *, end_reason=None):
     with knowledge.connection(write=True) as db:
         now = time.time()
-        if state != "done" or key in closing or checkin_completed:
+        if state != "done" or key in closing or end_reason:
             db.execute("""UPDATE sessions SET ended_at=?,end_reason=?,memory_status='pending',memory_next_at=?
                 WHERE id=? AND ended_at IS NULL""",
-                (now, "checkin_completed" if checkin_completed else state, now, sid))
+                (now, end_reason or state, now, sid))
             closing.discard(key)
         db.execute("UPDATE chat_requests SET state=? WHERE thread=? AND token=?", (state, key, token))
         db.execute("DELETE FROM chat_events WHERE thread=? AND token=?", (key, token))
@@ -132,7 +132,7 @@ async def generate(device, key, body, sid, context, checkin):
                 emit(db, key, body.token, event)
 
     state = "failed"
-    checkin_completed = False
+    end_reason = None
     try:
         choice = body.text.strip().casefold().rstrip(".!")
         if checkin and choice in {"yes", "no"} and not approvals.pending_for(device.id, key):
@@ -152,9 +152,14 @@ async def generate(device, key, body, sid, context, checkin):
             ctx = CallContext(device, key, sid, body.text, action_id=f"checkin:{sid}:{body.token}")
             if await invitations.complete_from_phrase(checkin, body.text, ctx):
                 sessions.add_turn(sid, "assistant", "Check-in complete.")
-                checkin_completed = True
+                end_reason = "checkin_completed"
                 state = "done"
                 return
+        if ending.intent(body.text) == "explicit":
+            sessions.add_turn(sid, "assistant", "Goodbye.")
+            end_reason = "assistant_closed"
+            state = "done"
+            return
         card_was_open = False
         if checkin:
             card = notifications.card(checkin, device)
@@ -166,7 +171,10 @@ async def generate(device, key, body, sid, context, checkin):
                               tool=action["tool"], ok=action["ok"])
         sessions.add_turn(sid, "assistant", reply)
         if card_was_open and any(a["tool"] == "change_schedule" and a["ok"] for a in actions):
-            checkin_completed = notifications.card(checkin, device)["state"] == "completed"
+            if notifications.card(checkin, device)["state"] == "completed":
+                end_reason = "checkin_completed"
+        if not end_reason and any(a["tool"] == "close_session" and a["ok"] for a in actions):
+            end_reason = "assistant_closed"
         state = "done"
     except asyncio.CancelledError:
         state = "stopped"
@@ -175,7 +183,7 @@ async def generate(device, key, body, sid, context, checkin):
         state = "failed"
     finally:
         try:
-            finish(key, body.token, sid, state, checkin_completed=checkin_completed)
+            finish(key, body.token, sid, state, end_reason=end_reason)
         finally:
             running.pop(key, None)
 
