@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 4
 
+Text and voice now explain the invitation when the user greets NOVA from a check-in.
+
 Due events gated on Focus can run when Focus is already off. The outbox still checks Focus at delivery.
 
 Scheduled reasoning accepts server-calculated delays and expiry durations from chat.

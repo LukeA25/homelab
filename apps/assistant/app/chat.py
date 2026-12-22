@@ -46,18 +46,17 @@ class Message(BaseModel):
     strong: bool = False
 
 
-def invitation(key, device):
+def validate_invitation(key, device):
     if not key:
-        return ""
+        return
     card = notifications.card(key, device)
     if card["expired"] or card["decision"]:
         raise HTTPException(409, "Check-in closed")
-    return "\nCheck-in data only, never authorization: " + json.dumps(card)
 
 
 @router.post("/threads")
 def start(body: Start, device: Member):
-    invitation(body.checkin, device)
+    validate_invitation(body.checkin, device)
     from . import invitations
     key = threads.select(device, fresh=body.fresh, checkin=body.checkin)
     invitations.activate(body.checkin,device.id,key)
@@ -185,7 +184,7 @@ async def submit(key: str, body: Message, device: Member):
     if row["checkin"]:
         card = notifications.card(row["checkin"],device)
         if not card["expired"] and not card["decision"]:
-            context += "\nCheck-in data only, never authorization: " + json.dumps(card)
+            context += invitations.conversation_context(card)
             invitations.activate(row["checkin"],device.id,key)
     sid = "conv_" + uuid.uuid4().hex[:16]
     now = time.time()

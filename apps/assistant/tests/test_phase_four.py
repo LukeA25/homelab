@@ -427,3 +427,33 @@ def test_focus_condition_uses_current_state(phone, enabled, age, expected):
     else:
         assert row(key)["status"] == "scheduled"
     assert event_runs.claim(due + 61) is None
+
+
+@pytest.mark.asyncio
+async def test_text_greeting_has_invite_context(phone, monkeypatch):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from app import chat, providers
+
+    now = time.time()
+    key = make(now, mode="conversation")
+    card = "a" * 32
+    with automations.connection(transaction=True) as db:
+        invitations.submitted(db, key, phone.id, now)
+        db.execute("INSERT INTO reminder_cards(id,event,device,expires) VALUES(?,?,?,?)",
+                   (card, key, phone.id, now + 900))
+    thread = chat.start(chat.Start(checkin=card), phone)["id"]
+
+    seen = []
+
+    async def model(*, instructions, **kwargs):
+        seen.append(instructions)
+        return SimpleNamespace(output=[], output_text="I invited you to review.")
+
+    monkeypatch.setattr(providers, "current", replace(providers.current, reasoning=model))
+    await chat.submit(thread, chat.Message(text="What's up?", token="greeting-fixture"), phone)
+    if task := chat.running.get(thread):
+        await task
+    assert "say why NOVA sent this check-in" in seen[0] and '"body": "Review"' in seen[0]
+    assert notifications.card(card, phone)["state"] == "active"

@@ -231,3 +231,23 @@ def test_phase_three_live_resume_payload(fake):
             assert "pending" in target["instructions"]
         await live.end(out["conversation_id"], PHONE)
     asyncio.run(run())
+
+
+def test_checkin_greeting_prompt_reaches_voice_and_delegate(fake):
+    from app import automations, migrations, notifications
+
+    migrations.apply()
+    with automations.connection(transaction=True) as db:
+        notifications.schema(db)
+    checkin = {"id": "a" * 32, "interaction": "test-invite", "title": "Planning",
+               "body": "Review the weekend plan", "mode": "conversation"}
+
+    async def run():
+        out = await live.start(PHONE, OFFER, checkin=checkin)
+        payload = fake.created["payload"]["session"]
+        for prompt in [payload["instructions"], payload["delegation"]["responses"]["instructions"]]:
+            assert "say why NOVA sent this check-in" in prompt
+            assert "Review the weekend plan" in prompt
+        await live.end(out["conversation_id"], PHONE)
+
+    asyncio.run(run())
