@@ -220,6 +220,18 @@ def when(value):
     return stamp.timestamp()
 
 
+def scheduled_time(args, now, *, default=None):
+    if "delay_minutes" in args:
+        if args.get("at", "").strip():
+            raise ValueError("Choose either a clock time or a delay")
+        return now + args["delay_minutes"] * 60
+    if "at" in args:
+        return when(args["at"])
+    if default is None:
+        raise ValueError("Provide a time or delay")
+    return default
+
+
 def create(
     db,
     spec,
@@ -329,7 +341,7 @@ def modify(db, args, owner, now):
         from . import invitations
 
         return invitations.decision(
-            db, args["id"], owner, action, now, when(args["at"]) if action == "defer" else None
+            db, args["id"], owner, action, now, scheduled_time(args, now) if action == "defer" else None
         )
     key = args.get("id")
     if action in ("cancel", "move", "update", "done"):
@@ -372,20 +384,24 @@ def modify(db, args, owner, now):
             if not job or not device or not device.allows(job["scope"]) or job["status"] in jobs.FINAL:
                 raise ValueError("Choose an active job on this device")
         condition = "job:" + args["job_id"]
-    if condition and "expires" not in args and action != "update":
+    has_expiry = "expires" in args or "expires_after_minutes" in args
+    if condition and not has_expiry and action != "update":
         raise ValueError("A condition needs an expiry")
-    if action == "update" and "at" not in args:
-        args = dict(
-            args,
-            at=datetime.fromtimestamp(max(now, old["due"]), zone_for(db)).isoformat(),
-            expires=datetime.fromtimestamp(old["expires"], zone_for(db)).isoformat(),
-        )
-    if action == "move" and "at" not in args:
-        raise ValueError("Provide a new time")
-    due = when(args["at"]) if "at" in args else now
-    if action == "update" and due < now and now - due < 1:
-        due = now
-    expires = when(args["expires"]) if "expires" in args else due + lifetime(spec)
+    if args.get("expires", "").strip() and "expires_after_minutes" in args:
+        raise ValueError("Choose either an expiry time or an expiry duration")
+    preserving_time = action == "update" and not ({"at", "delay_minutes"} & args.keys())
+    if preserving_time:
+        due = max(now, old["due"])
+    else:
+        due = scheduled_time(args, now, default=None if action == "move" else now)
+    if "expires_after_minutes" in args:
+        expires = due + args["expires_after_minutes"] * 60
+    elif "expires" in args:
+        expires = when(args["expires"])
+    elif preserving_time:
+        expires = old["expires"]
+    else:
+        expires = due + lifetime(spec)
     key = create(db, spec, owner, now, due, expires, condition=condition, key=key)
     if action in ("move", "update"):
         db.execute("UPDATE event_details SET manual=1 WHERE id=?", (key,))

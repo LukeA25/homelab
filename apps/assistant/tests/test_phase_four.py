@@ -393,3 +393,18 @@ async def test_chat_reports_rejected_schedule_edit(phone, monkeypatch):
     )
     assert "Occurrence ID not found" in reply
     assert len(attempts) == 1
+
+
+@pytest.mark.asyncio
+async def test_reasoning_delay_and_expiry_use_server_clock(phone):
+    before = time.time()
+    result = await dispatch.call("change_schedule", {
+        "action": "event", "title": "Test", "body": "Check my calendar and invite me",
+        "handler": "reason", "mode": "conversation", "delay_minutes": 2,
+        "expires_after_minutes": 30, "follow_minutes": 1, "at": "", "expires": "",
+    }, tools.CallContext(phone, "thread", uuid4().hex, "Schedule in two minutes"))
+    assert result["ok"], result
+    event = row(result["result"]["id"])
+    assert before + 120 <= event["due"] <= time.time() + 120
+    assert event["expires"] - event["due"] == 1800
+    assert not event_runs.claim(before)

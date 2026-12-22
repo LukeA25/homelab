@@ -992,14 +992,17 @@ capabilities:
       Only on explicit request. Use repeat for exact recurrence, including every two months.
       Supply the user's instruction, unit, every, start date YYYY-MM-DD and comma-separated HH:MM times.
       Use zone local for travel or an IANA zone for anchored rules. Replace the entire rule by ID,
-      or pause, resume or delete. Event schedules a one-off, push queues a direct notification.
-      Include title and body for new items. Use at with ISO offset or omit for immediate.
-      Use change_reminder for elapsed delays. A condition requires expires with offset.
+      or pause, resume or delete. Use action event with handler reason when NOVA should check a calendar or decide at the future
+      time. Use handler notify for a fixed reminder. Push only queues a direct notification.
+      Include title and body for new items. For an elapsed delay pass delay_minutes as an integer
+      and omit at. For a clock time use at as a full ISO 8601 date and time with UTC offset.
+      Omit both for immediate delivery. Use expires_after_minutes for a lifetime measured from
+      the due time or expires for an explicit date and time with offset. Conditions require one expiry.
       Move one occurrence by ID with at and handler notify for definite or reason for tentative.
       Update replaces a personal push, cancel or done dismisses one pending item.
-      Use mode conversation for invitations, question for yes/no intent. Only enable follow_minutes
-      when requested with sufficient expiry. Inspect invitations and ask if ambiguous. Discuss starts
-      a review, complete immediately on user confirmation, decline stops nudges, defer requires at.
+      Use mode conversation for invitations, question for yes/no intent. Set follow_minutes to the
+      requested follow-up interval after submission. Preserve any explicit expiry duration. Inspect invitations and ask if ambiguous. Discuss starts
+      a review, complete immediately on user confirmation, decline stops nudges, defer requires at or delay_minutes.
       Travel sets current IANA zone or home to reset. Confirm resolved time and zone, mention fallback.
       Ask about ambiguous deadlines. Never shift calendar or homework deadlines.
     parameters:
@@ -1017,6 +1020,8 @@ capabilities:
         zone: {type: string, maxLength: 80}
         at: {type: string, maxLength: 40}
         expires: {type: string, maxLength: 40}
+        delay_minutes: {type: integer, minimum: 1, maximum: 527040}
+        expires_after_minutes: {type: integer, minimum: 1, maximum: 10080}
         handler: {type: string, enum: [notify, reason, weekly]}
         condition: {type: string, enum: [focus_off, arrive_home, job_succeeded]}
         job_id: {type: string, maxLength: 128}
