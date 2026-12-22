@@ -101,8 +101,7 @@ export function Conversation() {
         setBusy(true);
         setStatus("Check-in complete");
         timer = window.setTimeout(() => {
-          sentToken.current = undefined;
-          setMode(null);
+          close();
         }, 1400);
         return;
       }
@@ -152,6 +151,7 @@ export function Conversation() {
   }
 
   function close() {
+    sentToken.current = undefined;
     if (thread && mode === "Text") void api("threads/"+thread.id+"/close",{}).catch(()=>{});
     epoch.current++;
     setMode(null); setError(""); setStatus(""); setPartial(""); setFacts([]); setTurns([]);

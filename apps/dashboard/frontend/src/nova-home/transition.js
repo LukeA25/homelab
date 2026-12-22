@@ -387,6 +387,9 @@ const liveVoice = createLiveVoice(find("#voice-audio"), {
       if (!reduced.matches) requestFrame();
     }
   },
+  onCheckinClosed() {
+    if (screen === "opening" || screen === "voice") close.click();
+  },
   onActivity(info) {
     activity = info;
     if (reduced.matches) voicedMode = liveVoice.speech().mode;

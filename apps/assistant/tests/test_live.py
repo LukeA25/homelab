@@ -269,6 +269,8 @@ def test_checkin_opening_starts_once_after_voice_connects(fake, explicit_phrase)
             await session._tool({"name":"change_schedule","call_id":"complete",
                                  "arguments":'{"action":"complete","id":"test-invite"}'})
         assert session.checkin_close_at is not None
+        assert live.status(out["conversation_id"])["checkin_finishing"]
+        assert not live.status(out["conversation_id"])["checkin_replied"]
         assert not session.closing
         fake.push({"type":"session.output_transcript.delta","delta":"Check-in complete."},
                   {"type":"output_audio_buffer.stopped"})

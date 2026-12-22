@@ -103,6 +103,7 @@ class LiveSession:
         self.user_speaking = False
         self.intro_requested = False
         self.checkin_close_at = None
+        self.checkin_finishing = False
         self.checkin_replied = False
         self.completed_by_phrase = False
         self.active_tools: dict[str, str] = {}
@@ -144,7 +145,8 @@ class LiveSession:
                 await asyncio.sleep(min(2 ** attempt, 5))
         finally:
             ticker.cancel()
-            await self._finalize(self.close_reason or reason)
+            end_reason = self.close_reason or ("checkin_completed" if self.checkin_finishing else reason)
+            await self._finalize(end_reason)
 
     async def close(self, reason: str) -> None:
         if self.closing:
@@ -276,6 +278,7 @@ class LiveSession:
         if not await invitations.complete_from_phrase(card, text, ctx):
             return False
         self.completed_by_phrase = True
+        self.checkin_finishing = True
         self.checkin_close_at = time.monotonic() + 12
         self.checkin_replied = False
         await self._commentary("The gateway completed this check-in on the user's request. "
@@ -359,6 +362,7 @@ class LiveSession:
                 "item": {"type": "function_call_output", "call_id": item.get("call_id"), "output": json.dumps(out, default=str)[:20000]},
             })
             if self._completion_matches_checkin(name, args, out):
+                self.checkin_finishing = True
                 self.checkin_close_at = time.monotonic() + 12
                 self.checkin_replied = False
             await self.send({"type": "response.create"})
@@ -506,7 +510,7 @@ async def end(conv_id: str, device: Device) -> bool:
     sess = _ACTIVE.get(conv_id)
     if sess is None or sess.device.id != device.id:
         return False
-    await sess.close("user_ended")
+    await sess.close("checkin_completed" if sess.checkin_finishing else "user_ended")
     return True
 
 
@@ -520,6 +524,8 @@ def status(conv_id: str) -> dict[str, Any] | None:
         "thread_id": session.thread if session else None,
         "device_id": row["device_id"],
         "active": session is not None,
+        "checkin_finishing": bool(session and session.checkin_finishing),
+        "checkin_replied": bool(session and session.checkin_replied),
         "thinking": bool(session and session.thinking),
         "active_tool": next(reversed(session.active_tools.values()), None) if session else None,
         "last_tool": session.last_tool if session else None,
