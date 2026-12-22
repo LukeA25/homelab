@@ -193,3 +193,9 @@ Phase 3 passed the core live recall and continuity checks above. Keep its remain
 **Deployment.** Local only. Phase 3 remains live. A fresh retained deployment checkpoint, paired release, proxy verification, live restart and actual due-time model execution remain open.
 
 **Device.** A06–A09 and real Focus, travel, cancellation and duplicate checks remain open. Stop at the Phase 4 gate.
+
+**Phase 4 live rollout · 2026-12-22 UTC.** Deployed revision 64b78b0 from the local Phase 4 branch. Gateway and engine use the same image and reported compatible on protocol and schema 3 while held, then ready after release. The initial health probe hit a transient connection reset during gateway startup. The next probe passed and the rollout resumed from the held-engine step. Dashboard and Caddy were recreated. The mounted Caddyfile matches the checkout, the Home manifest loads over trusted TLS, and unauthenticated Home, Schedule, Threads, Memory, Usage, Jobs and notification settings requests returned 401. The live Schedule query succeeded and the engine log had no error or critical entries in the sampled minute.
+
+**Recovery.** Retained the quiesced encrypted checkpoint at ~/nova-backups/nova-phase4-20261222T044248Z.tar.gpg with SHA-256 d50075f10b157684eeef5796792a728fa72815a581983c61eda8abc13d106592. It contains the NOVA state and previous mounted Caddyfile. Verified decryption, archive equality, four SQLite databases and two isolated additive upgrade passes before releasing the engine. Previous gateway, engine and dashboard images are retained under their pre-phase4 tags.
+
+**Live acceptance pending.** Signed-in iPhone and laptop checks, an actual due-time model run, real Focus release and check-in completion, and restart testing with a pending occurrence remain open. The Phase 4 exit gate stays open.
