@@ -484,16 +484,17 @@ async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=
     context = threads.context(device, key) + calendar_drafts.context(device,key)
     if checkin:
         context += invitations.conversation_context(checkin)
+    brief = bootstrap.briefing(device)
     payload = {
         "session": {
             "model": cfg["live_model"],
-            "instructions": bootstrap.live_voice_instructions(device) + context,
+            "instructions": bootstrap.live_voice_instructions(device, brief=brief) + context,
             "audio": {"output": {"voice": voice or nova_config.load()["voice"]}},
             "delegation": {
                 "type": "responses",
                 "responses": {
                     "model": cfg["live_backend_model"],
-                    "instructions": bootstrap.live_backend_instructions(device) + context,
+                    "instructions": bootstrap.live_backend_instructions(device, brief=brief) + context,
                     "tools": _tools(device),
                     "tool_choice": "auto",
                     "parallel_tool_calls": False,

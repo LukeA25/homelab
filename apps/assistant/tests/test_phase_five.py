@@ -407,3 +407,35 @@ async def test_calendar_categories_and_clarification(owner, monkeypatch):
     assert await add("Holy Hour", "Add holy hour to Personal tomorrow") == "created"
     assert calls[-1]["calendar"] == "Personal"
     assert not calendar_categories.examples(other)
+
+
+def test_evening_agenda_in_initial_prompts(owner, monkeypatch):
+    from zoneinfo import ZoneInfo
+    from app import bootstrap, calendar_events
+
+    phone = devices.enroll("agenda", ["calendar.read", "calendar.write"])[0]
+    now = datetime(2026, 12, 23, 15, tzinfo=ZoneInfo("America/New_York"))
+    monkeypatch.setattr(bootstrap, "local_now", lambda: now)
+    data = {
+        "updated_at": now.isoformat(),
+        "start": "2026-12-23T00:00:00-06:00",
+        "end": "2026-12-30T00:00:00-06:00",
+        "events": [
+            {"title": title, "start": f"2026-12-23T{hour}:00:00-06:00",
+             "end": f"2026-12-23T{hour+2}:00:00-06:00", "all_day": False,
+             "location": "private address", "uid": "provider-id"}
+            for title, hour in [("Earlier", 10), ("Direction", 16), ("Evening call", 19)]
+        ],
+    }
+    monkeypatch.setattr(calendar_events, "snapshot", lambda: data)
+    for prompt in (bootstrap.live_voice_instructions, bootstrap.live_backend_instructions,
+                   bootstrap.classic_instructions):
+        text = prompt(phone)
+        assert "17:00 to 12-23 19:00" in text and "Direction" in text
+        assert "20:00 to 12-23 22:00" in text and "Evening call" in text
+        assert all(value not in text for value in ("Earlier", "private address", "provider-id"))
+    assert "Evening call" not in bootstrap.briefing(owner)
+    data["updated_at"] = (now - timedelta(minutes=20)).isoformat()
+    assert "Upcoming agenda" not in bootstrap.briefing(phone)
+    data["updated_at"] = "invalid"
+    assert "Upcoming agenda" not in bootstrap.briefing(phone)
