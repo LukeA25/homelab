@@ -175,7 +175,10 @@ def memory_sync():
 
 async def reconcile():
     from . import worker_client, ops_client, approvals
+    from . import calendar_drafts
     approvals.expire_stale()
+    with transaction() as db:
+        calendar_drafts.expire(db)
     with transaction(False) as db:
         rows = db.execute("""SELECT * FROM jobs WHERE status IN ('running','outcome_unknown')
             AND kind != 'memory' ORDER BY coalesce(lease,0) LIMIT 20""").fetchall()

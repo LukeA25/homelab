@@ -43,6 +43,8 @@ async def call(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
 
 async def _authorized(name, args, ctx, cap):
     if cap.policy == "approval":
+        if ctx.approval_handled:
+            return {"ok":False,"status":"already_handled","error":"Use the existing confirmation outcome."}
         text = registry.read_back(cap, args)
         approval = approvals.create(
             capability=name,
@@ -62,8 +64,8 @@ async def _authorized(name, args, ctx, cap):
             "approval_id": approval["id"],
             "read_back": text,
             "instruction": (
-                "Not done yet. Read this back to the user in one sentence and ask them to say yes. "
-                "You cannot approve it yourself; their next reply decides."
+                "Ask once whether to proceed with the exact change. "
+                "Only the gateway can resolve this. Do not repeat the call."
             ),
         }
 
@@ -73,7 +75,15 @@ async def _authorized(name, args, ctx, cap):
 async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, Any]:
     started = time.monotonic()
     try:
-        result = await HANDLERS[name](args, ctx)
+        from . import action_history
+        tracked = name in action_history.TOOLS and args.get("action") not in {
+            "travel", "complete_checkin", "discuss", "defer", "decline"
+        }
+        token = action_history.active.set((ctx,name,args,registry.get(name).scope) if tracked else None)
+        try:
+            result = await HANDLERS[name](args, ctx)
+        finally:
+            action_history.active.reset(token)
     except Exception as exc:
         audit.operation(
             "tool_call", tool=name, args=args, ok=False, error=str(exc),
@@ -82,7 +92,7 @@ async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
         return {"ok": False, "error": "No confirmed result", "status": "outcome_unknown"}
     ok = not (isinstance(result, dict) and result.get("ok") is False)
     audit_result = result
-    if name.startswith("calendar_") or name in {"inspect_plan", "change_plan", "archive_goal", "find_free_time"}:
+    if name.startswith("calendar_") or name in {"undo_action", "inspect_plan", "change_plan", "archive_goal", "find_free_time"}:
         audit_result = {"status": result.get("status", "ok" if ok else "failed")}
     audit.operation(
         "tool_call", tool=name, args=args, ok=ok, result=audit_result,
@@ -115,7 +125,7 @@ async def resolve_and_run(approval_id: str, decision: str, via: str, ctx: CallCo
         return {"ok": False, "status": row["status"], "read_back": row["read_back"]}
 
     cap = registry.get(row["capability"])
-    if cap is None or not ctx.device.allows(cap.scope):
+    if cap is None or cap.policy != "approval" or not ctx.device.allows(cap.scope):
         approvals.record_result(approval_id, False, {"error": "not permitted"})
         audit.operation("tool_denied", tool=row["capability"], decision="out_of_scope_at_approval")
         return {"ok": False, "status": "denied", "error": "That action is not permitted from this device."}

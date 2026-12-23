@@ -184,3 +184,18 @@ def schedule_view(device=Depends(principal)):
     with automations.connection(transaction=True) as db:
         notifications.schema(db)
         return schedule.inspect(db,device.id)
+
+
+@router.get("/actions")
+def recent_actions(device=Depends(principal)):
+    from . import action_history
+    if not device.allows("app.home"):
+        raise HTTPException(403, "Home access required")
+    return {"actions": action_history.listing(device)}
+
+
+@router.post("/actions/{key}/undo")
+async def undo_action(key: str, device=Depends(principal),
+                      idempotency_key: str = Header(min_length=12, max_length=100)):
+    ctx = CallContext(device, None, reqctx.request_id.get(), action_id="undo:" + idempotency_key)
+    return await dispatch.call("undo_action", {"id": key}, ctx)

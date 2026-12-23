@@ -277,3 +277,7 @@ body.nova-home-page {
 .planner h3 { margin: 20px 0 8px; font-size: 1rem; }
 .planner progress { width: 100%; accent-color: var(--mint); }
 .planner a { color: var(--mint); }
+
+#nova-jobs .action-card { overflow-wrap: anywhere; padding: .7rem 0; }
+#nova-jobs .action-card p { margin: .25rem 0; white-space: pre-wrap; }
+#nova-jobs .action-card button { min-height: 44px; margin: .4rem .65rem 0 0; }

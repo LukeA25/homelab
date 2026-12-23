@@ -37,11 +37,10 @@ async def read(args, ctx):
 
 async def change(args, ctx):
     if (
-        not ctx.approval_id
-        or not ctx.device.allows("home.tv")
+        not ctx.device.allows("home.tv")
         or not ctx.device.allows("home.lights")
     ):
-        return {"ok": False, "error": "Wake approval and TV and light access required"}
+        return {"ok": False, "error": "TV and light access required"}
     day = date.fromisoformat(args["day"])
     wall = args["time"]
     if wall != "off" and time.fromisoformat(wall).strftime("%H:%M") != wall:
@@ -97,7 +96,7 @@ async def tv_wake(request: Request):
 
 async def link(args, ctx):
     """Authorize a single dated wake override if the named occurrence is cancelled."""
-    if not ctx.approval_id or not all(
+    if not all(
         ctx.device.allows(s) for s in ("home.lights", "home.tv", "calendar.read")
     ):
         return {"ok": False, "error": "Calendar and home permissions required"}

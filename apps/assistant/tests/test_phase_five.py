@@ -256,8 +256,7 @@ async def test_explicit_link_for_cancelled_occurrence(owner):
         "time": "09:15",
         "action": "link",
     }
-    assert not (await wake.link(args, tools.CallContext(device, None, "request")))["ok"]
-    await wake.link(args, tools.CallContext(device, None, "request", approval_id="yes"))
+    assert (await wake.link(args, tools.CallContext(device, None, "request")))["status"]=="linked"
     availability.reconcile(
         dict(snapshot, events=[], updated_at=(now + timedelta(seconds=1)).isoformat())
     )
@@ -281,18 +280,6 @@ def test_calendar_direct_grants_are_pinned(owner):
     assert not calendar_changes.selected(
         SimpleNamespace(name="Test", url="https://caldav.icloud.com/different/")
     )
-    args = {"operation": "create", "title": "Lunch", "calendar": "Test"}
-    assert calendar_changes.direct_request(
-        args, tools.CallContext(owner, None, None, "Add Lunch to Test")
-    )
-    assert calendar_changes.direct_request(
-        args, tools.CallContext(owner, None, None, "Add lunch tomorrow at noon")
-    )
-    assert not calendar_changes.direct_request(
-        args, tools.CallContext(owner, None, None, "What if I add Lunch to Test?")
-    )
-
-
 def test_plan_http_concurrency_and_scopes():
     from app import main
     from fastapi.testclient import TestClient
@@ -376,7 +363,7 @@ async def test_calendar_categories_and_clarification(owner, monkeypatch):
     calls = []
 
     async def send(operation, args):
-        assert operation == "direct"
+        assert operation == "batch"
         calls.append(args)
         return {"status": "created"}
 
@@ -399,17 +386,9 @@ async def test_calendar_categories_and_clarification(owner, monkeypatch):
         assert await add(title, "Add " + title + " tomorrow") == "created"
         assert calls[-1]["calendar"] == "Spiritual"
     assert not calendar_categories.examples(phone)
-    assert (
-        await add("Meeting", "Add a meeting tomorrow", "Personal")
-        == "calendar_required"
-    )
-    other = devices.enroll("calendar-other", ["calendar.write", "calendar.read"])[0]
-    assert await add("Meeting", "School", "School", device=other) == "approval_needed"
-    assert await add("Meeting", "School", "School", thread="other") == "approval_needed"
-    assert await add("Meeting", "School", "School", start="2026-12-22") == "created"
-    assert calls[-1]["start"] == "2026-12-23"
-    assert calls[-1]["calendar"] == "School"
-    assert await add("Meeting", "School", "School") == "approval_needed"
+    assert await add("Meeting", "Add a meeting tomorrow")=="created"
+    assert calls[-1]["calendar"] == "Personal"
+    other=devices.enroll("calendar-other",["calendar.write","calendar.read"])[0]
     assert (
         await add("Study circle", "Add study circle to Work tomorrow", "Personal")
         == "created"
@@ -427,7 +406,4 @@ async def test_calendar_categories_and_clarification(owner, monkeypatch):
         assert "Calendar category for Study circle: Work" in prompt
     assert await add("Holy Hour", "Add holy hour to Personal tomorrow") == "created"
     assert calls[-1]["calendar"] == "Personal"
-    assert await add("Call", "Add a call tomorrow") == "calendar_required"
-    sessions.add_turn(sid, "user", "Never mind")
-    assert await add("Call", "School") == "approval_needed"
     assert not calendar_categories.examples(other)

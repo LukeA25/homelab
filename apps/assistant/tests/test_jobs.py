@@ -44,7 +44,7 @@ def test_stale_cancellation_and_expiry():
         assert jobs.change(db, job["id"], "canceled", revision=1) is None
         assert jobs.change(db, job["id"], "succeeded")
         assert jobs.change(db, job["id"], "canceled") is None
-    req = approvals.create(capability="calendar_create", args={}, read_back="Test",
+    req = approvals.create(capability="propose_cursor_edit", args={}, read_back="Test",
                            device_id="one", session_id=None, request_id=None, ttl_seconds=-1)
     approvals.expire_stale()
     with jobs.transaction(False) as db:

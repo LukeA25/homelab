@@ -20,6 +20,7 @@ class CallContext:
     user_text: str | None = None
     approval_id: str | None = None
     action_id: str | None = None
+    approval_handled: bool = False
 
 
 Handler = Callable[[dict[str, Any], CallContext], Awaitable[Any]]
@@ -249,6 +250,11 @@ async def _change_plan(args,ctx):
     return await agenda.change(args,ctx)
 
 
+async def _undo_action(args,ctx):
+    from . import action_history
+    return await action_history.undo(args,ctx)
+
+
 HANDLERS: dict[str, Handler] = {
     "inspect_wake": wake.read,
     "change_wake": wake.change,
@@ -256,6 +262,7 @@ HANDLERS: dict[str, Handler] = {
     "find_free_time": availability.find,
     "inspect_plan": _inspect_plan,
     "change_plan": _change_plan,
+    "undo_action": _undo_action,
     "archive_goal": lambda args,ctx: _change_plan(dict(args,action="archive"),ctx),
     "close_session": _close_session,
     "finance_budget": finance.ledger("budget"),
@@ -302,12 +309,7 @@ HANDLERS: dict[str, Handler] = {
     "calendar_day": calendar_events.read_day,
     "calendar_search": calendar_service.search_events,
     "calendar_list": calendar_service.list_calendars,
-    "calendar_edit": calendar_service.approved_revision("edit"),
-    "calendar_cancel": calendar_service.approved_revision("cancel"),
-    "calendar_create": calendar_service.create_event,
     "calendar_direct": calendar_service.direct,
-    "calendar_series_create": calendar_service.create_event,
-    "calendar_series_change": calendar_service.series_change,
     "learning_goals": planning.learning_goals,
     "recent_place_events": planning.recent_places,
     "worker_job": _worker_job,

@@ -42,11 +42,17 @@ _CURSOR_NUDGE = (
 
 
 async def settle_pending_approval(text: str, device: Device, session_id: str | None, request_id: str) -> str | None:
-    """The user's turn right after a read-back decides the pending approval; anything else cancels it."""
+    """Resolve only a clear decision on the bound proposal."""
     pending = approvals.pending_for(device.id, session_id)
     if not pending:
         return None
-    decision = approvals.classify(text)
+    choice = await approvals.interpret(text, pending)
+    if choice == "unavailable":
+        return "Confirmation could not be interpreted. Nothing ran. Offer the Home approval card."
+    if choice in ("clarify", "unrelated"):
+        return ("The proposal is still pending. Answer the user without repeating the tool. "
+                "A new decision is required. Proposal data: " + pending["read_back"])
+    decision = {"approve": "yes", "decline": "no", "modify": "other"}[choice]
     ctx = CallContext(device=device, session_id=session_id, request_id=request_id, user_text=text)
     outcome = await dispatch.resolve_and_run(pending["id"], decision, "voice", ctx)
     what = pending["read_back"]
@@ -58,10 +64,8 @@ async def settle_pending_approval(text: str, device: Device, session_id: str | N
         return f"The user approved: {what}\n{state} Result: {detail}\nTell the user the outcome."
     if decision == "no":
         return f"The user declined: {what}\nIt was not run. Acknowledge briefly."
-    return (
-        f"A pending request was cancelled because the user's reply was not a clear yes: {what}\n"
-        "It was not run. Answer what the user just said; mention the request was cancelled only if relevant."
-    )
+    return (f"The original proposal was withdrawn: {what}\n"
+            "Use the user's changes to propose a replacement. Ask again before executing.")
 
 
 def _proposal_from(name: str, args: dict[str, Any], out: dict[str, Any]) -> dict[str, Any] | None:
@@ -85,9 +89,11 @@ async def _tool_loop(
             await on_status({"type": "status", "phase": phase, **extra})
 
     approval_note = await settle_pending_approval(user_text, device, session_id, request_id)
-    instructions = bootstrap.classic_instructions(device, approval_note) + context
+    from . import calendar_drafts
+    instructions = bootstrap.classic_instructions(device, approval_note) + context + calendar_drafts.context(device,session_id)
     tools = registry.model_tools(registry.for_device(device))
-    ctx = CallContext(device=device, session_id=session_id, request_id=request_id, user_text=user_text)
+    ctx = CallContext(device=device, session_id=session_id, request_id=request_id, user_text=user_text,
+                      approval_handled=bool(approval_note and not approval_note.startswith("The original proposal was withdrawn")))
 
     input_list: list[Any] = []
     for msg in history or []:

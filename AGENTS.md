@@ -73,6 +73,7 @@ Nova's capabilities are declared in [`apps/assistant/app/capabilities.yaml`](app
 
 - When you add, change, or remove an app endpoint that Nova uses (homework, finance, dashboard, Home Assistant routes), update the adapter, the YAML entry and the handler in the same change.
 - Run `pytest` in `apps/assistant`; `tests/test_registry.py` fails if the YAML and handlers drift.
+- User-requested, recoverable changes to selected personal event calendars (including cancellations and series changes) run directly. Ask before scheduling over a conflict. Permanent deletions still require scoped confirmation.
 - Writes that are destructive, security-sensitive, coding-agent change requests, finance categorization rules or budget structure changes use `policy: approval` (see `NOVA_MASTER_DESIGN.md` §7.2).
 - Nova must never gain a capability that spends, transfers, or moves money. Do not add one, even behind approval. A test enforces this.
 

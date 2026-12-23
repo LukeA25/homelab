@@ -41,26 +41,6 @@ def selected(calendar):
     ) == str(calendar.name)
 
 
-def direct_request(args, ctx):
-    text = (ctx.user_text or "").casefold().strip()
-    verb = (
-        "add|schedule|create|put|book|calendar"
-        if args["operation"] == "create"
-        else "move|reschedule|edit|change|update"
-    )
-    return (
-        bool(
-            re.match(
-                rf"^(?:nova[, ]+)?(?:please |(?:can|could|would) you (?:please )?)?(?:{verb})\b",
-                text,
-            )
-        )
-        and not re.search(
-            r"\b(?:except|unless|instead|maybe|don't|not|if|every|series|all)\b", text
-        )
-    )
-
-
 def update_item(item, args, bounds):
     start, end = bounds({"start": args["new_start"], "end": args["new_end"]})
     if isinstance(start, datetime) != isinstance(item.start, datetime):
@@ -82,7 +62,7 @@ def update_item(item, args, bounds):
         item.add("LOCATION", args["location"])
 
 
-def change(client, calendar, args, operation, bounds):
+def change(client, calendar, args, operation, bounds, *, prepare=False):
     import recurring_ical_events
     from icalendar import Calendar
 
@@ -166,6 +146,25 @@ def change(client, calendar, args, operation, bounds):
                 item.pop(field, None)
             item.add("RECURRENCE-ID", rid)
             doc.add_component(item)
+    elif series and recurring and args.get("instance"):
+        occurrences = recurring_ical_events.of(doc).between(lower, upper)
+        if not any(
+            e.start == start
+            and e.end == end
+            and str(e.get("SUMMARY")) == args["title"]
+            and e.decoded("RECURRENCE-ID").isoformat() == args["instance"]
+            for e in occurrences
+        ):
+            return conflict
+        if operation == "edit":
+            new_start, new_end = bounds(
+                {"start": args["new_start"], "end": args["new_end"]}
+            )
+            args = dict(
+                args,
+                new_start=(master.start + (new_start - start)).isoformat(),
+                new_end=(master.end + (new_end - end)).isoformat(),
+            )
     elif (
         master.start != start
         or master.end != end
@@ -175,8 +174,21 @@ def change(client, calendar, args, operation, bounds):
     if series and (not recurring or len(events) > 1 and operation == "edit"):
         return conflict
     uid = args["uid"]
+
+    def prepared(after):
+        return {
+            "url": matched[0],
+            "before": doc_before,
+            "after": after,
+            "etag": etag,
+            "uid": uid,
+        }
+
+    doc_before = doc.to_ical().decode()
     headers = {"If-Match": etag}
     if operation == "cancel" and (series or not recurring):
+        if prepare:
+            return prepared(None)
         response = submit(
             calendar,
             uid,
@@ -194,6 +206,8 @@ def change(client, calendar, args, operation, bounds):
         item.add("SEQUENCE", sequence + 1)
         item.pop("DTSTAMP", None)
         item.add("DTSTAMP", datetime.now(UTC))
+        if prepare:
+            return prepared(doc.to_ical().decode())
         headers["Content-Type"] = "text/calendar; charset=utf-8"
         response = submit(
             calendar,
@@ -209,46 +223,6 @@ def change(client, calendar, args, operation, bounds):
     if response.status not in (200, 204):
         return {"ok": False, "status": "unknown"}
     return {"status": "cancelled" if operation == "cancel" else "edited"}
-
-
-def free_for_request(calendars, target, args, bounds):
-    """Refresh the exact interval across calendars immediately before a direct write."""
-    from . import calendar_events, nova_config
-
-    editing = args["operation"] == "edit"
-    start, end = bounds(
-        {"start": args["new_start"], "end": args["new_end"]} if editing else args
-    )
-    zone = nova_config.zone()
-    left, right = (
-        calendar_events.event_time(start, zone),
-        calendar_events.event_time(end, zone),
-    )
-    if (right - left).days > 31:
-        return False
-    for calendar in calendars:
-        for resource in calendar.search(start=left, end=right, expand=True, event=True):
-            item = resource.get_icalendar_component()
-            if (
-                str(item.get("STATUS", "")).upper() == "CANCELLED"
-                or str(item.get("TRANSP", "")).upper() == "TRANSPARENT"
-            ):
-                continue
-            rid = item.get("RECURRENCE-ID")
-            instance = rid.dt.isoformat() if rid else ""
-            if (
-                editing
-                and calendar is target
-                and str(item.get("UID")) == args["uid"]
-                and instance == args.get("instance", "")
-            ):
-                continue
-            if (
-                calendar_events.event_time(item.start, zone) < right
-                and calendar_events.event_time(item.end, zone) > left
-            ):
-                return False
-    return True
 
 
 def submit(calendar, uid, method, version, send):

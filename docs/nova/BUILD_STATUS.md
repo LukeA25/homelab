@@ -282,3 +282,11 @@ Phase 3 passed the core live recall and continuity checks above. Keep its remain
 **Direct calendar requests live.** Luke confirmed that explicit adds and individual edits should run without a separate approval. Released d4153a8 as a matched ready gateway and engine on schema 4. Verified unique grants for Spiritual, Personal, Work, School and BYX Brotherhood. Cancellations and series changes retain approval. The live search retrieved a strong version for an existing approved event. All 205 assistant tests passed before rollout. Retained ~/nova-backups/nova-before-direct-calendar-20261222T193515Z.tar.gpg and verified an isolated restore. Prior images are tagged nova-recovery:pre-direct-calendar-{gateway,engine}. No new iCloud test writes were made. Disposable-calendar acceptance remains open.
 
 **Calendar categories live · 2026-12-22.** Gateway and engine 1a3954d ready on schema 4. All five event calendars share the same editing policy. The sixth iCloud collection supports VTODO only. NOVA uses explicit destinations, recent category memories and event clues. Ambiguous creates can resume from the same device and thread for three minutes. The assistant suite passed 206 tests. Verified both live prompts, Spiritual matches for Holy Hour and spiritual direction, and clarification for Meeting without creating events. Verified encrypted checkpoint ~/nova-backups/nova-before-categories-20261222T195639Z.tar.gpg and retained nova-recovery:pre-categories. Live disposable-calendar writes and device acceptance remain open.
+
+### Phase 5 approvals and scheduling · 2026-12-23
+
+**Source.** Schema 5, 30-minute calendar drafts, linked blocks, conflict handling, direct user-requested calendar changes and 30-day undo history. Natural confirmation and Home actions retain device scopes. See the December 23 policy update in PHASE_5.md.
+
+**Tests.** Assistant suite 208 passed. Smoke suite 149 overlapping tests passed. Dashboard production build and simulated Home approval, decline and undo checks passed at phone and laptop widths. Caddy configuration validated. Calendar writes used an isolated provider fixture. Approval interpretation used mocked responses.
+
+**Device.** Pending real phone and disposable-calendar acceptance. Phase 5 remains open.

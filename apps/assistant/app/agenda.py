@@ -109,8 +109,6 @@ async def change(args, ctx):
             now = time.time()
             if action in ("task", "goal", "record") and "id" in args:
                 raise ValueError("Omit ID for new entries")
-            if action == "archive" and not ctx.approval_id:
-                raise ValueError("Archiving requires approval")
             if not ctx.device.allows("gym.read"):
                 linked = [args.get("id"), *args.get("goals", [])]
                 if (

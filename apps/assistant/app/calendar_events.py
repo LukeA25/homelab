@@ -117,8 +117,8 @@ def fetch(
                         "location": str(item.get("LOCATION") or "")[:300],
                         "calendar": str(calendar.name or "Calendar")[:200],
                         "title": summary[:300],
-                        "start": begins_at.isoformat(),
-                        "end": ends_at.isoformat(),
+                        "start": begins.isoformat() if all_day and title else begins_at.isoformat(),
+                        "end": finishes.isoformat() if all_day and title else ends_at.isoformat(),
                         "all_day": all_day,
                     }
                 )
@@ -158,6 +158,9 @@ async def refresh_loop(stop: asyncio.Event) -> None:
 
             if migrations.active():
                 await asyncio.to_thread(availability.reconcile, data)
+                from . import action_history, automations
+                with automations.connection(transaction=True) as db:
+                    action_history.purge(db)
             store.atomic_write(store.path(PATH), json.dumps(data))
             log.info(
                 "Refreshed events from %d iCloud calendars", data["calendar_count"]

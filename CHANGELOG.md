@@ -4,7 +4,7 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 5
 
-NOVA uses the five event calendars as categories, asks about ambiguous destinations and remembers explicit category choices after successful creation. Calendar clarifications expire after three minutes or gateway restart.
+Schema 5 adds 30-minute scheduling drafts, linked prep and travel, conditional calendar changes and 30-day action history. Home exposes device-bound confirmations and undo. Routine calendar changes use category context with a Personal fallback and ask about conflicts. Protected actions accept one natural confirmation or a Home decision. Upgrade the gateway and engine together with writers stopped. See the Phase 5 recovery notes.
 
 Gym uses retained event counts after maintenance merges and validates offline recovery batches atomically. Journal merges now require explicit maintenance. Preserve the phone outbox and server backup during recovery.
 

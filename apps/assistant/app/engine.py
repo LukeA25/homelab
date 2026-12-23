@@ -265,6 +265,9 @@ async def main() -> None:
     if migrations.active():
         from . import jobs
         jobs.require_gateway_pair()
+        from . import action_history
+        with automations.connection(transaction=True) as db:
+            action_history.purge(db)
     if not settings()["openai_api_key"]:
         log.error("OPENAI_API_KEY is not configured; memory passes will fail and be retried")
     context_files.ensure_seeded()

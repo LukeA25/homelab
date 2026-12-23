@@ -1,16 +1,14 @@
 """Private gateway-to-engine RPC for iCloud operations."""
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
-from datetime import date, datetime, timedelta, timezone
 import json
 import logging
 import os
 import socket
-from uuid import NAMESPACE_URL, uuid5
+from contextlib import asynccontextmanager, suppress
+from datetime import date, datetime, timedelta, timezone
 
-from . import calendar_events, store
-from . import nova_config
+from . import calendar_events, nova_config, store
 
 SOCKET_PATH = "calendar/engine.sock"
 TIMEOUT = 60
@@ -21,7 +19,13 @@ def search(args, username, password):
     title = args["title"].strip()
     if not title or len(title) > 200:
         raise ValueError("Provide an event title or a distinctive part of its title.")
-    now = datetime.now(nova_config.zone())
+    from . import automations, migrations, schedule
+
+    zone = nova_config.zone()
+    if migrations.active():
+        with automations.connection() as db:
+            zone = schedule.zone_for(db)
+    now = datetime.now(zone)
     first = (
         date.fromisoformat(args["start_date"]) if args.get("start_date") else now.date()
     )
@@ -64,8 +68,9 @@ def event_bounds(args):
 
 def revise_event(client, calendar, args, operation):
     """Resolve the exact approved slot again and conditionally mutate one plain event."""
-    from icalendar import Calendar
     from urllib.parse import urlsplit
+
+    from icalendar import Calendar
 
     start, end = event_bounds(args)
     zone = nova_config.zone()
@@ -167,18 +172,8 @@ def revise_event(client, calendar, args, operation):
     return {"status": "cancelled" if operation == "cancel" else "edited"}
 
 
-def approved_revision(operation):
-    async def handler(args, ctx):
-        if not ctx.approval_id:
-            raise RuntimeError("Calendar changes require approval")
-        return await _call(operation, args)
-
-    return handler
-
-
 def calendars_or_create(operation, args, username, password):
     from caldav import DAVClient
-    from caldav.lib.error import ConsistencyError
 
     with DAVClient(
         url=calendar_events.ICLOUD_URL, username=username, password=password, timeout=12
@@ -187,116 +182,13 @@ def calendars_or_create(operation, args, username, password):
         names = sorted(str(cal.name) for cal in calendars if cal.name)
         if operation == "list":
             return {"status": "ok", "calendars": names}
-        target = args["calendar"].strip()
-        matches = [
-            cal
-            for cal in calendars
-            if str(cal.name or "").casefold() == target.casefold()
-        ]
-        if not target or len(matches) != 1:
-            return {
-                "status": "calendar_required",
-                "ok": False,
-                "calendars": names,
-                "error": "Choose one unambiguous calendar by its exact name.",
-            }
-        title = args["title"].strip()
-        if not title or len(title) > 300:
-            raise ValueError("Provide an event title of 1 to 300 characters.")
-        begins, finishes = event_bounds(args)
-        calendar = matches[0]
-        from . import calendar_changes
+        from . import calendar_batch
 
-        if operation == "direct":
-            if (
-                not calendar_changes.selected(calendar)
-                or args.get("scope") == "series"
-                or args.get("frequency")
-            ):
-                return {"ok": False, "status": "approval_needed"}
-            operation = args["operation"]
-            if (
-                operation not in ("create", "edit")
-                or operation == "edit"
-                and not args.get("uid")
-            ):
-                return {"ok": False, "status": "invalid_request"}
-            if not calendar_changes.free_for_request(
-                calendars, calendar, args, event_bounds
-            ):
-                return {
-                    "ok": False,
-                    "status": "conflict",
-                    "error": "Requested time overlaps an existing commitment.",
-                }
-        if operation in {"edit", "cancel"} and args.get("uid"):
-            result = calendar_changes.change(
-                client, calendar, args, operation, event_bounds
-            )
-            if result.get("status") == "cancelled":
-                from . import availability, migrations
-
-                if migrations.active():
-                    availability.confirmed_cancel(
-                        calendar_changes.calendar_key(calendar),
-                        args["uid"],
-                        args.get("instance", ""),
-                        args.get("scope") == "series",
-                    )
-            return result
-        if operation in {"edit", "cancel"}:
-            return revise_event(client, calendar, args, operation)
-        identity = json.dumps(
-            [str(calendar.url), title, begins.isoformat(), finishes.isoformat()]
-        )
-        uid = str(uuid5(NAMESPACE_URL, identity))
-        try:
-            extra = {}
-            if args.get("location"):
-                extra["location"] = args["location"]
-            if args.get("frequency"):
-                extra["rrule"] = {
-                    "freq": args["frequency"].upper(),
-                    "interval": args.get("interval", 1),
-                }
-                if isinstance(begins, datetime):
-                    begins, finishes = (
-                        begins.astimezone(nova_config.zone()),
-                        finishes.astimezone(nova_config.zone()),
-                    )
-            created = calendar_changes.submit(
-                calendar,
-                uid,
-                "CREATE",
-                None,
-                lambda: calendar.add_event(
-                    uid=uid,
-                    summary=title,
-                    dtstart=begins,
-                    dtend=finishes,
-                    no_overwrite=True,
-                    **extra,
-                ),
-            )
-            if getattr(created, "status", None) == 409:
-                return {
-                    "ok": False,
-                    "status": "conflict",
-                    "error": "Search before retrying this creation.",
-                }
-        except ConsistencyError:
-            return {
-                "status": "conflict",
-                "ok": False,
-                "error": "An event with this identity already exists or iCloud rejected the create. Search before retrying.",
-            }
-        return {
-            "status": "created",
-            "calendar": str(calendar.name),
-            "title": title,
-            "start": begins.isoformat(),
-            "end": finishes.isoformat(),
-        }
+        if operation == "undo":
+            return calendar_batch.undo(client, calendars, args)
+        if operation != "batch":
+            raise ValueError("Invalid operation")
+        return calendar_batch.execute(client, calendars, args)
 
 
 @asynccontextmanager
@@ -309,6 +201,21 @@ async def serve():
     logging.getLogger("caldav").setLevel(logging.CRITICAL + 1)
     lock = asyncio.Lock()
 
+    async def recover():
+        from . import calendar_batch, migrations
+
+        if not migrations.active():
+            return
+        async with lock:
+            try:
+                await asyncio.to_thread(
+                    calendar_batch.reconcile_interrupted, username, password
+                )
+            except Exception as exc:
+                LOG.warning("Calendar recovery deferred (%s)", type(exc).__name__)
+
+    await recover()
+
     async def handle(reader, writer):
         operation = None
         try:
@@ -317,10 +224,8 @@ async def serve():
             if operation not in {
                 "search",
                 "list",
-                "create",
-                "edit",
-                "cancel",
-                "direct",
+                "batch",
+                "undo",
             }:
                 raise ValueError("Unknown calendar operation.")
             if lock.locked():
@@ -339,7 +244,13 @@ async def serve():
                         result = await asyncio.to_thread(
                             calendars_or_create, operation, args, username, password
                         )
-                        if result.get("status") in ("created", "edited", "cancelled"):
+                        if result.get("status") in (
+                            "created",
+                            "edited",
+                            "cancelled",
+                            "partial",
+                            "undone",
+                        ):
                             calendar_events.changed.set()
         except ValueError:
             # Validation errors may also originate in the CalDAV library.
@@ -352,10 +263,16 @@ async def serve():
             LOG.warning("Calendar request failed (%s)", type(exc).__name__)
             result = {
                 "status": "unknown"
-                if operation in {"create", "edit", "cancel", "direct"}
+                if operation in {"batch", "undo"}
                 else "unavailable",
                 "ok": False,
             }
+        if operation in ("batch", "undo") and result.get("status") in (
+            "unknown",
+            "partial",
+        ):
+            await recover()
+            calendar_events.changed.set()
         try:
             writer.write(json.dumps(result).encode() + b"\n")
             await writer.drain()
@@ -394,7 +311,7 @@ async def _call(operation, args):
     except (OSError, TimeoutError, ValueError):
         return {
             "status": "unknown"
-            if operation in {"create", "edit", "cancel", "direct"} and writer
+            if operation in {"batch", "undo"} and writer
             else "unavailable",
             "ok": False,
         }
@@ -413,45 +330,10 @@ async def list_calendars(args, ctx):
     return await _call("list", args)
 
 
-async def create_event(args, ctx):
-    if not ctx.approval_id:
-        raise RuntimeError("Calendar creation requires the user’s approval.")
-    return await _call("create", args)
-
-
 async def direct(args, ctx):
-    from . import calendar_categories as categories
-    from .calendar_changes import direct_request
+    from . import calendar_drafts
 
-    if args["operation"] == "create":
-        draft = categories.consume(ctx)
-        calendar, chosen = categories.choose(args, ctx)
-        if direct_request(args, ctx):
-            if not calendar:
-                return categories.clarify(args, ctx)
-        elif draft and chosen and (ctx.user_text or "").strip(" .!?").casefold() in {
-            calendar.casefold(), "use " + calendar.casefold(), calendar.casefold() + " please",
-            "my " + calendar.casefold() + " calendar", calendar.casefold() + " calendar",
-        }:
-            args = draft
-        else:
-            return {"ok": False, "status": "approval_needed",
-                    "error": "Use the approval-based calendar tool."}
-        args = dict(args, calendar=calendar)
-        result = await _call("direct", args)
-        if chosen and result.get("status") == "created":
-            categories.remember(args, ctx)
-        return result
-    if not args.get("calendar") or not direct_request(args, ctx):
-        return {
-            "ok": False,
-            "status": "approval_needed",
-            "error": "Use the approval-based calendar tool.",
-        }
-    return await _call("direct", args)
-
-
-async def series_change(args, ctx):
-    if not ctx.approval_id:
-        raise RuntimeError("Series changes require approval")
-    return await _call(args["operation"], dict(args, scope="series"))
+    try:
+        return await calendar_drafts.handle(args, ctx, _call)
+    except (ValueError, KeyError):
+        return {"ok": False, "error": "Check the event details and time zone"}

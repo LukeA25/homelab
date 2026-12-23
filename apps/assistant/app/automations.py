@@ -112,7 +112,12 @@ def connection(*, transaction=False):
         schedule.schema(db)
         if transaction:
             db.execute("BEGIN IMMEDIATE")
-        yield db
+        if transaction:
+            from . import action_history
+            with action_history.track(db):
+                yield db
+        else:
+            yield db
         if transaction:
             db.commit()
 

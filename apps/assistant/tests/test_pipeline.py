@@ -54,6 +54,10 @@ def turn(client, token, text, session="s1"):
 
 
 def test_spoken_approval_flow_dispatches_only_after_yes(client, model, monkeypatch):
+    from app import approvals
+    async def reply_decision(text, pending):
+        return "approve"
+    monkeypatch.setattr(approvals, "interpret", reply_decision)
     script, seen = model
     submitted = []
 

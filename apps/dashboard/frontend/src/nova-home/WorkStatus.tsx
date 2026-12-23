@@ -1,3 +1,4 @@
+import { Actions } from "./Actions";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -108,7 +109,8 @@ export function WorkStatus() {
     {document.getElementById("chat-work") && createPortal(
       message || (active.length ? headline : announcement), document.getElementById("chat-work")!)}
     <div role="status" className="work-note">{message || (jobs.length ? headline : "")}</div>
-    {active.map(job => <JobLine key={job.id} job={job} refresh={refresh} />)}
+    <Actions revision={active.filter(j => j.status === "awaiting_approval").map(j => j.id).join(",")} />
+    {active.filter(job => job.status !== "awaiting_approval").map(job => <JobLine key={job.id} job={job} refresh={refresh} />)}
     {!!recent.length && <details className="job-history">
       <summary>Last {recent.length} {recent.length === 1 ? "request" : "requests"}</summary>
       {recent.map(job => <JobLine key={job.id} job={job} refresh={refresh} />)}

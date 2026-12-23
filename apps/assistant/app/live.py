@@ -103,8 +103,8 @@ class LiveSession:
         self.seen: deque[str] = deque(maxlen=512)
         self.buf = {"user": "", "assistant": ""}
         self.buf_at = 0.0
+        self.approval_handled = False
         self.last_user_text: str | None = None
-        self.calendar_approval_reply = False
         self.tool_tasks: set[asyncio.Task] = set()
         self.calls = 0
         self.thinking = False
@@ -294,8 +294,8 @@ class LiveSession:
                 from . import invitations
                 invitations.activate(self.checkin,self.device.id,self.thread)
             if role == "user":
+                self.approval_handled = False
                 self.last_user_text = text
-                self.calendar_approval_reply = False
                 if not self.closing and await self._complete_checkin_phrase(text):
                     continue
                 if not self.closing and ending.intent(text) == "explicit":
@@ -340,12 +340,11 @@ class LiveSession:
         pending = approvals.pending_for(self.device.id, self.thread)
         if not pending:
             return
-        if pending["capability"].startswith("calendar_"):
-            self.calendar_approval_reply = approvals.classify(text) in {"yes", "no"}
         from .pipeline import settle_pending_approval
 
         note = await settle_pending_approval(text, self.device, self.thread, self._request_id())
         if note:
+            self.approval_handled = not note.startswith("The original proposal was withdrawn")
             sessions.add_turn(self.conv_id, "tool", note.splitlines()[0], tool="approval")
             await self._commentary("System update (from the gateway, not the user): " + note)
 
@@ -394,20 +393,13 @@ class LiveSession:
         args = parse_tool_args(item.get("arguments"))
         rid = self._request_id()
         reqctx.request_id.set(rid)
-        ctx = CallContext(device=self.device, session_id=self.thread, request_id=rid, user_text=self.last_user_text)
+        ctx = CallContext(device=self.device, session_id=self.thread, request_id=rid, user_text=self.last_user_text,
+                          approval_handled=getattr(self,"approval_handled",False))
         ctx.action_id = f"live:{self.conv_id}:{item.get('call_id') or rid}"
         self.active_tools[rid] = name
         try:
             if self.completed_by_phrase:
                 out = {"ok": False, "status": "checkin_completed", "error": "The check-in is already complete. Confirm and finish."}
-            elif self.calendar_approval_reply and name in {
-                "calendar_create", "calendar_edit", "calendar_cancel", "calendar_direct",
-                "calendar_series_create", "calendar_series_change",
-            }:
-                out = {
-                    "ok": False, "status": "approval_already_handled",
-                    "error": "The gateway handled this decision. Report the approval outcome without requesting another calendar change.",
-                }
             else:
                 out = await dispatch.call(name, args, ctx)
         except Exception as exc:
@@ -488,7 +480,8 @@ async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=
             raise LiveError(409, "Stop the text response before switching to voice")
         chat.close_text(key)
     conv_id = sessions.create("live", device.id, thread=key)
-    context = threads.context(device, key)
+    from . import calendar_drafts
+    context = threads.context(device, key) + calendar_drafts.context(device,key)
     if checkin:
         context += invitations.conversation_context(checkin)
     payload = {
