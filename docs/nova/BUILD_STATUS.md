@@ -294,3 +294,13 @@ Phase 3 passed the core live recall and continuity checks above. Keep its remain
 **Deployment.** Released e27bff2 on protocol 3 and verified schema 5. Gateway and engine matched on hold and were ready after release. Home, gateway, engine and Caddy running with zero restart counts. Verified local TLS and unauthenticated 401 on interactions, actions, jobs and plan. Confirmed 300-second expiration and nine protected tools. Verified the primary device's three prompt paths, action listing, Meeting fallback and two Spiritual examples. A read-only conflict query succeeded across six iCloud collections with five selected calendars. No live provider test writes.
 
 **Recovery.** Retained ~/nova-backups/nova-before-actions-20261223T052755Z.tar.gpg with SHA-256 52a4662e0ef6b4c6287c2b9c000cef805288de958c2f3bc0f33789a3751a4965. Verified decryption, 31 files, restored table counts, repeated migration, isolated rollback and upgraded restore before live migration. Previous images are nova-recovery:pre-actions-{gateway,engine,dashboard}. Previous Caddyfile is in de8e25e.
+
+### Phase 5 opening agenda · 2026-12-23
+
+**Device evidence before change.** User verified conflict detection and an externally moved call. The previous voice flow took 160 seconds and revealed commitments one at a time.
+
+**Source and tests.** f93dbc9 shares a calendar.read-scoped agenda through tomorrow, capped at 16 upcoming events and using snapshots younger than 20 minutes. Assistant tests passed 209, including the evening prompt regression. Smoke tests passed 150 overlapping cases.
+
+**Deployment.** Gateway and engine healthy and ready together on schema 5. Verified the primary device's voice, backend and text prompts contained all three local evening appointments including the externally moved call. Retained nova-recovery:pre-agenda-context and verified the previous encrypted checkpoint in isolation. No migration required.
+
+**Device retest.** Spoken gap selection and end-to-end timing pending.
