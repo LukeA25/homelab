@@ -290,3 +290,7 @@ Phase 3 passed the core live recall and continuity checks above. Keep its remain
 **Tests.** Assistant suite 208 passed. Smoke suite 149 overlapping tests passed. Dashboard production build and simulated Home approval, decline and undo checks passed at phone and laptop widths. Caddy configuration validated. Calendar writes used an isolated provider fixture. Approval interpretation used mocked responses.
 
 **Device.** Pending real phone and disposable-calendar acceptance. Phase 5 remains open.
+
+**Deployment.** Released e27bff2 on protocol 3 and verified schema 5. Gateway and engine matched on hold and were ready after release. Home, gateway, engine and Caddy running with zero restart counts. Verified local TLS and unauthenticated 401 on interactions, actions, jobs and plan. Confirmed 300-second expiration and nine protected tools. Verified the primary device's three prompt paths, action listing, Meeting fallback and two Spiritual examples. A read-only conflict query succeeded across six iCloud collections with five selected calendars. No live provider test writes.
+
+**Recovery.** Retained ~/nova-backups/nova-before-actions-20261223T052755Z.tar.gpg with SHA-256 52a4662e0ef6b4c6287c2b9c000cef805288de958c2f3bc0f33789a3751a4965. Verified decryption, 31 files, restored table counts, repeated migration, isolated rollback and upgraded restore before live migration. Previous images are nova-recovery:pre-actions-{gateway,engine,dashboard}. Previous Caddyfile is in de8e25e.
