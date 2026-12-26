@@ -441,7 +441,7 @@ class LiveSession:
 
 
 def _tools(device: Device) -> list[dict[str, Any]]:
-    return [dict(t, strict=False) for t in registry.model_tools(registry.for_device(device))]
+    return registry.model_tools(registry.for_device(device))
 
 
 _STARTING = set()

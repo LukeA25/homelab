@@ -88,8 +88,10 @@ def for_device(device: Device) -> list[Capability]:
 
 
 def model_tools(caps: list[Capability]) -> list[dict[str, Any]]:
+    # Keep action-dependent fields optional in Responses. Dispatch still validates every call.
     return [
-        {"type": "function", "name": c.name, "description": c.description, "parameters": c.parameters}
+        {"type": "function", "name": c.name, "description": c.description,
+         "parameters": c.parameters, "strict": False}
         for c in caps
     ]
 

@@ -76,3 +76,11 @@ def test_scope_schema_and_unabridged_approval():
     with pytest.raises(registry.ArgumentError):
         registry.validate_args(registry.get("approve_ops_request"),
                                {"request_id": "../invalid", "stack": "notify", "operation": "restart"})
+
+
+def test_task_creation_tool_allows_omitting_id():
+    cap = registry.get("change_plan")
+    tool = registry.model_tools([cap])[0]
+    assert tool["strict"] is False
+    assert "id" not in tool["parameters"]["required"]
+    registry.validate_args(cap, {"action": "task", "title": "Phase 5 test", "minutes": 15})
