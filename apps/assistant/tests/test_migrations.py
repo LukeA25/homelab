@@ -182,7 +182,10 @@ def remove_planning_schema(db):
         with store.connect(name) as conn:
             for table in reversed(re.findall(r"CREATE TABLE (\w+)", sql)):
                 conn.execute(f"DROP TABLE {table}")
-            conn.execute("DELETE FROM schema_migrations WHERE version=5")
+            if name == "nova.db":
+                conn.execute("DROP TABLE voice_steps")
+                conn.execute("DROP TABLE voice_work")
+            conn.execute("DELETE FROM schema_migrations WHERE version>=5")
     for table in reversed(re.findall(r"CREATE TABLE (\w+)", schema4.SQL)):
         db.execute(f"DROP TABLE {table}")
     db.execute("DELETE FROM schema_migrations WHERE version=4")

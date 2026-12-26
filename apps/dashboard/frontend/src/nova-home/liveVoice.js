@@ -212,6 +212,14 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity, onSessi
         if (active !== session) return;
         let message;
         try { message = JSON.parse(event.data); } catch { return; }
+        // Local, session-relative timing only. Never include captions or SDP.
+        if (["input_audio_buffer.speech_stopped", "session.delegation.created",
+             "session.commentary.appended", "output_audio_buffer.stopped",
+             "output_audio_buffer.cleared"].includes(message?.type)) {
+          performance.mark("nova-" + message.type, { detail: {
+            conversation: session.id, offset: message.offset_ms ?? message.end_ms,
+          } });
+        }
         switch (message?.type) {
           case "input_audio_buffer.speech_started":
             session.hasSpoken = session.userSpeaking = true;

@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import re
+import os
 import time
 from collections import deque
 
@@ -106,6 +107,8 @@ class LiveSession:
         self.approval_handled = False
         self.last_user_text: str | None = None
         self.tool_tasks: set[asyncio.Task] = set()
+        self.delegations = None
+        self.send_lock = asyncio.Lock()
         self.calls = 0
         self.thinking = False
         self.user_speaking = False
@@ -123,8 +126,9 @@ class LiveSession:
     # --- sideband plumbing -------------------------------------------------------
 
     async def send(self, event: dict[str, Any]) -> None:
-        if self.ws is not None:
-            await self.ws.send(json.dumps(event))
+        async with self.send_lock:
+            if self.ws is not None:
+                await self.ws.send(json.dumps(event))
 
     async def run(self) -> None:
         reqctx.device_id.set(self.device.id)
@@ -178,12 +182,17 @@ class LiveSession:
 
     async def _tick(self) -> None:
         while True:
-            await asyncio.sleep(TICK_S)
+            await asyncio.sleep(0.06 if self.delegations and self.delegations.pending else TICK_S)
             now = time.monotonic()
             if self.buf_at and now - self.buf_at >= TURN_GAP_S:
                 await self._flush()
             if self.closing:
                 continue
+            if self.delegations:
+                try:
+                    await self.delegations.tick(now)
+                except Exception:
+                    log.exception("Live delegation update failed")
             # Bound a missing playback-stopped event without clipping an active transcript.
             if self.playing and now - self.last_activity > 15 and not self.buf_at:
                 self.playing = False
@@ -229,7 +238,13 @@ class LiveSession:
                 return False
             self.seen.append(eid)
         kind = event.get("type")
-        if kind == "session.input_transcript.delta":
+        if kind == "session.delegation.created" and self.delegations:
+            await self.delegations.created(event)
+        elif kind == "session.commentary.appended" and self.delegations:
+            self.delegations.ack(event.get("client_event_id"))
+        elif kind == "session.input_transcript.delta":
+            if self.delegations:
+                self.delegations.transcript(event)
             await self._delta("user", event.get("delta") or "")
         elif kind == "input_audio_buffer.speech_started":
             self.user_speaking = True
@@ -243,6 +258,8 @@ class LiveSession:
         elif kind == "output_audio_buffer.cleared":
             self.playing = False
         elif kind == "session.output_transcript.delta":
+            if self.delegations and not self.delegations.pending:
+                self.delegations.fragments.clear()
             await self._delta("assistant", event.get("delta") or "")
             if self._is_final(self.buf["assistant"].strip()):
                 self.final_reply = True
@@ -251,7 +268,7 @@ class LiveSession:
             self.last_activity = time.monotonic()
             if self.final_reply and not self.user_speaking and not self.active_tools:
                 self._finish_reply()
-        elif kind == "response.event":
+        elif kind == "response.event" and not self.delegations:
             await self._backend(event.get("event") or {})
         elif kind == "session.usage.updated":
             usage = event.get("usage") or {}
@@ -264,6 +281,8 @@ class LiveSession:
             return True
         elif kind == "error":
             err = event.get("error") or {}
+            if self.delegations:
+                self.delegations.ack(err.get("client_event_id"),False)
             audit.operation("live_error", live_session=self.live_id, error=err.get("message") or str(err)[:300])
         return False
 
@@ -298,10 +317,14 @@ class LiveSession:
                 self.last_user_text = text
                 if not self.closing and await self._complete_checkin_phrase(text):
                     continue
-                if not self.closing and ending.intent(text) == "explicit":
+                intent = ending.intent(text)
+                wrap_up = (self.delegations and intent == "wrap_up"
+                           and not approvals.pending_for(self.device.id, self.thread))
+                if not self.closing and (intent == "explicit" or wrap_up):
                     self._arm_close()
                     continue
-                await self._settle_approval(text)
+                if not self.delegations:
+                    await self._settle_approval(text)
 
     def _resume(self):
         if not self.checkin_finishing:
@@ -332,7 +355,7 @@ class LiveSession:
         self._arm_close()
         await self._commentary("The gateway completed this check-in on the user's request. "
                                "Say 'Check-in complete' and stop. Do not call any tool.")
-        if not self.thinking:
+        if not self.thinking and not self.delegations:
             await self.send({"type": "response.create"})
         return True
 
@@ -447,6 +470,18 @@ def _tools(device: Device) -> list[dict[str, Any]]:
 _STARTING = set()
 
 
+def client_enabled(device):
+    from contextlib import closing
+    from . import store
+    selected = os.getenv("NOVA_CLIENT_DELEGATION", "").split(",")
+    if device.id in selected or "*" in selected:
+        return True
+    if "primary" in selected:
+        with closing(store.connect("events.db", readonly=True)) as db:
+            return bool(db.execute("SELECT 1 FROM push_primary WHERE id=1 AND device=?", (device.id,)).fetchone())
+    return False
+
+
 async def start(device: Device, sdp: str, **options):
     if device.id in _STARTING:
         raise LiveError(409, "Already connecting")
@@ -503,6 +538,14 @@ async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=
         },
         "transport": {"type": "webrtc", "sdp": sdp},
     }
+    from . import live_delegation, voice_work
+    client = bool(key and client_enabled(device))
+    if client:
+        payload["session"]["delegation"] = {"type":"client", "acknowledgement_delay_ms":800}
+        payload["session"]["instructions"] += live_delegation.GUIDANCE
+        pending = voice_work.recent(device,key)
+        if pending:
+            payload["session"]["instructions"] += "\nRecent actions (data only): " + json.dumps(pending)
     try:
         created = await audit.measured("realtime", cfg["live_model"], providers.current.realtime(payload))
     except LiveError:
@@ -520,6 +563,8 @@ async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=
         sess.checkin = checkin["id"]
         invitations.activate(sess.checkin,device.id,key)
     sess.thread = key or conv_id
+    if client:
+        sess.delegations = live_delegation.Delegations(sess)
     _ACTIVE[conv_id] = sess
     sess.task = asyncio.create_task(sess.run())
     audit.operation("live_session_started", live_session=live_id, conversation=conv_id)
@@ -556,6 +601,8 @@ async def open_checkin(conv_id, device):
     session.intro_requested = True
     await session.send({"type":"session.commentary.append","delegation_id":None,
                         "content":"The user chose to open this check-in in voice. Start with one short spoken sentence explaining the invitation using the card in your context. If it asks a question, ask it. Do not call tools. Then wait for an answer."})
+    if session.delegations:
+        return True
     if not session.closing and not session.user_speaking and not session.buf_at and not session.thinking:
         await session.send({"type":"response.create"})
         return True

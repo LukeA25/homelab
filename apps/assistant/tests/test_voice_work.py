@@ -1,0 +1,404 @@
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from app import (
+    approvals,
+    devices,
+    jobs,
+    live,
+    live_delegation,
+    migrations,
+    tools,
+    v2,
+    voice_executor,
+    voice_work,
+)
+
+
+@pytest.fixture
+def phone():
+    migrations.apply()
+    return devices.enroll("phone", ["*"])[0]
+
+
+def submit(phone, text="Turn on the bedroom lights.", span=1):
+    return voice_work.submit(phone, "thread", "call", str(span), span, text)
+
+
+def state(key):
+    with jobs.transaction(False) as db:
+        return dict(db.execute(voice_work.SELECT + "WHERE w.id=?", (key,)).fetchone())
+
+
+@pytest.mark.asyncio
+async def test_overlap_automatic_delivery_and_reconnect(phone, monkeypatch):
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def lights(args, ctx):
+        calls.append(ctx.action_id)
+        return dict(available=True, lights_on=2, lights_total=2)
+
+    async def rooms(args, ctx):
+        started.set()
+        await release.wait()
+        return [dict(id="bedroom", available=True, lights_on=2, lights_total=2)]
+
+    monkeypatch.setitem(tools.HANDLERS, "set_room_lights", lights)
+    monkeypatch.setitem(tools.HANDLERS, "get_rooms", rooms)
+    key = submit(phone, "Are the bedroom lights on?")
+    sent = []
+
+    async def send(raw):
+        sent.append(json.loads(raw))
+
+    session = live.LiveSession("call", "live", phone)
+    session.thread = "thread"
+    session.ws = SimpleNamespace(send=send)
+    session.delegations = live_delegation.Delegations(session)
+    worker = asyncio.create_task(voice_work.supervisor())
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        await session.handle(dict(type="input_audio_buffer.speech_started"))
+        await session.handle(
+            dict(
+                type="session.input_transcript.delta",
+                delta="Turn on the bedroom ",
+                start_ms=10,
+                end_ms=100,
+            )
+        )
+        event = dict(
+            type="session.delegation.created",
+            offset_ms=110,
+            delegation=dict(id="light", target="client"),
+        )
+        await session.handle(event)
+        await session.handle(
+            dict(
+                type="session.input_transcript.delta",
+                delta="lights.",
+                start_ms=100,
+                end_ms=180,
+            )
+        )
+        await session.handle(dict(type="input_audio_buffer.speech_stopped"))
+        await session.delegations.tick(time.monotonic() + 1)
+        await session.handle(event)
+        async with asyncio.timeout(3):
+            while not calls:
+                await asyncio.sleep(0.03)
+        assert state(key)["status"] == "running"
+        await session.delegations.tick(time.monotonic() + 2)
+        assert not any(e["type"] == "session.commentary.append" for e in sent)
+        await session._flush()
+        await session.delegations.tick(time.monotonic() + 3)
+        assert len(calls) == 1
+        out = [e for e in sent if e["type"] == "session.commentary.append"]
+        assert len(out) == 1 and out[0]["delegation_id"] == "light"
+        await session.handle(
+            dict(type="session.commentary.appended", client_event_id=out[0]["event_id"])
+        )
+        session.ws = None
+        release.set()
+        async with asyncio.timeout(3):
+            while state(key)["status"] != "succeeded":
+                await asyncio.sleep(0.03)
+        session.conv_id = "replacement"
+        session.ws = SimpleNamespace(send=send)
+        session.delegations = live_delegation.Delegations(session)
+        await session.delegations.tick(time.monotonic() + 5)
+        assert sent[-1]["delegation_id"] is None and "2 of 2" in sent[-1]["content"]
+        assert len([e for e in sent if e["type"] == "session.commentary.append"]) == 2
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_cancel_amend_and_fencing(phone, monkeypatch):
+    key = submit(phone)
+    assert submit(phone) == key
+    work = voice_work.claim()
+    other = devices.enroll("other", ["*"])[0]
+    with jobs.transaction() as db:
+        assert not voice_work.revise(db, other, key, 2)
+        assert not voice_work.revise(db, phone, key, 1)
+        new = voice_work.revise(db, phone, key, 2, "Remind me in 5 minutes to stretch")
+        assert new and new != key
+    await voice_work.run(work)
+    assert state(key)["status"] == "canceled"
+    await voice_work.run(voice_work.claim())
+    assert state(new)["status"] == "succeeded"
+    with jobs.transaction() as db:
+        assert not voice_work.revise(db, phone, new, state(new)["revision"])
+    assert v2.voice_result(new, phone)["result"].startswith("Reminder set")
+    with pytest.raises(v2.HTTPException):
+        v2.voice_result(new, other)
+
+
+@pytest.mark.asyncio
+async def test_lease_expiry_after_write_and_revocation(phone):
+    key = submit(phone)
+    work = voice_work.claim()
+    with jobs.transaction() as db:
+        voice_executor.seal(db, key)
+        db.execute("UPDATE jobs SET lease=0 WHERE id=?", (key,))
+    assert voice_work.claim() is None
+    assert state(key)["status"] == "outcome_unknown"
+    second = submit(phone, span=2)
+    work = voice_work.claim()
+    devices.revoke(phone.id)
+    await voice_work.run(work)
+    assert state(second)["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_parallel_proposals_do_not_cross_approve(phone):
+    ids = []
+    for i in range(2):
+        ids.append(
+            approvals.create(
+                capability="propose_cursor_edit",
+                args={"prompt": str(i)},
+                read_back=str(i),
+                device_id=phone.id,
+                session_id="thread",
+                request_id=str(i),
+                ttl_seconds=60,
+            )["id"]
+        )
+    assert approvals.pending_for(phone.id, "thread")["ambiguous"]
+    assert all(approvals.get(k)["status"] == "pending" for k in ids)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Don't switch the bedroom lights off",
+        "Turn on the lights if I'm home",
+        "Did you turn on the bedroom lights?",
+        "Remind me in 5 minutes to stretch and call Jake",
+    ],
+)
+def test_uncertain_command_uses_reasoning(text):
+    assert voice_executor.direct(text) is None
+
+
+def test_home_revision_replay_and_scope(phone):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    other, token = devices.enroll("owner", ["*"])
+    _, second = devices.enroll("second", ["*"])
+    key = submit(other)
+    path = "/api/v2/jobs/" + key
+    headers = {"X-Assistant-Token": token, "Idempotency-Key": "one"}
+    body = {"revision": 1, "instruction": "Turn off the bedroom lights."}
+    client = TestClient(main.app)
+    assert (
+        client.get(path + "/result", headers={"X-Assistant-Token": second}).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            path + "/amend",
+            headers={"X-Assistant-Token": second, "Idempotency-Key": "one"},
+            json=body,
+        ).status_code
+        == 404
+    )
+    response = client.post(path + "/amend", headers=headers, json=body)
+    assert response.status_code == 200
+    new = response.json()["job_id"]
+    assert new != key and state(key)["status"] == "canceled"
+    assert (
+        client.post(path + "/amend", headers=headers, json=body).json()
+        == response.json()
+    )
+    headers["Idempotency-Key"] = "two"
+    assert client.post(path + "/amend", headers=headers, json=body).status_code == 409
+    headers["Idempotency-Key"] = "three"
+    assert (
+        client.post(
+            "/api/v2/jobs/" + new + "/cancel", headers=headers, json={"revision": 1}
+        ).json()["status"]
+        == "success"
+    )
+    assert voice_work.claim() is None
+
+
+def test_cancel_does_not_guess(phone):
+    key = submit(phone)
+    second = submit(phone, "Cancel that request.", 2)
+    assert state(key)["status"] == "canceled"
+    assert state(second)["status"] == "succeeded"
+    a, b = submit(phone, span=3), submit(phone, span=4)
+    cancel = submit(phone, "Cancel that request.", 5)
+    assert state(cancel)["status"] == "failed"
+    assert state(a)["cancelable"] and state(b)["cancelable"]
+
+
+@pytest.mark.asyncio
+async def test_confirmation_wait_does_not_block_new_work(phone, monkeypatch):
+    call = SimpleNamespace(
+        type="function_call",
+        name="propose_cursor_edit",
+        arguments=json.dumps({"prompt": "add a chart"}),
+        call_id="1",
+    )
+
+    async def infer(*args):
+        return SimpleNamespace(output=[call])
+
+    monkeypatch.setattr(voice_executor, "infer", infer)
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(voice_executor.openai_client, "_client", nullcontext)
+    key = submit(phone, "Ask Cursor to add a chart")
+    await voice_work.run(voice_work.claim())
+    assert "confirm" in state(key)["result"]
+    pending = approvals.pending_for(phone.id, "thread")
+    second = submit(phone, "Remind me in 4 minutes to stretch", 2)
+    await voice_work.run(voice_work.claim())
+    assert state(second)["status"] == "succeeded"
+    assert approvals.get(pending["id"])["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_late_negation_and_replay(phone):
+    session = live.LiveSession("call", "live", phone)
+    session.thread = "thread"
+    intake = live_delegation.Delegations(session)
+    intake.transcript(
+        dict(delta="Turn on the bedroom lights", start_ms=500, end_ms=900)
+    )
+    event = dict(offset_ms=900, delegation=dict(target="client", id="one"))
+    await intake.created(event)
+    intake.transcript(dict(delta=" unless I am asleep.", start_ms=1700, end_ms=2200))
+    await intake.intake(time.monotonic() + 1)
+    work = voice_work.claim()
+    assert voice_executor.direct(work["instruction"]) is None
+    await intake.created(event)
+    assert not intake.pending
+
+
+@pytest.mark.asyncio
+async def test_recover_read_and_fence_old_worker(phone, monkeypatch):
+    key = submit(phone, "Are the bedroom lights on?")
+    stale = voice_work.claim()
+    with jobs.transaction() as db:
+        db.execute("UPDATE jobs SET lease=0 WHERE id=?", (key,))
+    fresh = voice_work.claim()
+    assert fresh["id"] == key and fresh["fence"] != stale["fence"]
+    await voice_work.run(stale)
+    assert state(key)["status"] == "running"
+
+    async def fail(*args):
+        raise TimeoutError
+
+    monkeypatch.setitem(tools.HANDLERS, "get_rooms", fail)
+    await voice_work.run(fresh)
+    assert state(key)["status"] in ("failed", "outcome_unknown")
+
+
+@pytest.mark.asyncio
+async def test_new_proposal_during_interpretation(phone, monkeypatch):
+    def propose(val):
+        return approvals.create(
+            capability="propose_cursor_edit",
+            args={"prompt": val},
+            read_back=val,
+            device_id=phone.id,
+            session_id="thread",
+            request_id=val,
+            ttl_seconds=60,
+        )["id"]
+
+    first = propose("first")
+
+    async def interpret(text, pending):
+        propose("second")
+        return "approve"
+
+    monkeypatch.setattr(approvals, "interpret", interpret)
+    key = submit(phone, "Yes")
+    await voice_work.run(voice_work.claim())
+    assert state(key)["status"] == "outcome_unknown"
+    assert approvals.get(first)["status"] == "pending"
+    assert approvals.pending_for(phone.id, "thread")["ambiguous"]
+
+
+@pytest.mark.asyncio
+async def test_memory_waits_for_background_result(phone):
+    from app import engine, sessions, threads
+
+    thread = threads.select(phone)
+    call = sessions.create("live", phone.id, thread=thread)
+    sessions.add_turn(call, "user", "Remind me in 3 minutes to stretch")
+    job = voice_work.submit(
+        phone, thread, call, "d", 1, "Remind me in 3 minutes to stretch"
+    )
+    sessions.end(call, "closed")
+    memory = sessions.claim_memory_job(time.time() + 100)
+    await engine.process(memory)
+    assert sessions.get(call)["memory_status"] == "pending"
+    await voice_work.run(voice_work.claim())
+    assert job in engine.transcript(call)
+    assert job not in engine.transcript(call, user_only=True)
+
+
+def test_resume_v5_with_pending_draft(phone, monkeypatch):
+    with jobs.transaction() as db:
+        db.execute("DROP TABLE voice_steps")
+        db.execute("DROP TABLE voice_work")
+        db.execute("DELETE FROM schema_migrations WHERE version=6")
+        db.execute("CREATE UNIQUE INDEX only_draft ON action_drafts(device, thread)")
+        jobs.create(
+            db,
+            phone.id,
+            "calendar.write",
+            "calendar_draft",
+            "Calendar details",
+            key="draft",
+            status="awaiting_input",
+        )
+        db.execute(
+            "INSERT INTO action_drafts VALUES('draft',?,'thread',1,?,'{}')",
+            (phone.id, time.time() + 600),
+        )
+    migrations.marker().write_text('{"version":5,"state":"active"}')
+    original = migrations.upgrade_voice
+
+    def interrupt(db):
+        original(db)
+        raise InterruptedError
+
+    monkeypatch.setattr(migrations, "upgrade_voice", interrupt)
+    with pytest.raises(InterruptedError):
+        migrations.apply()
+    monkeypatch.setattr(migrations, "upgrade_voice", original)
+    migrations.apply()
+    migrations.apply()
+    migrations.verify()
+    with jobs.transaction() as db:
+        assert db.execute("SELECT id FROM action_drafts").fetchone()[0] == "draft"
+        jobs.create(
+            db,
+            phone.id,
+            "calendar.write",
+            "calendar_draft",
+            "Calendar details",
+            key="draft2",
+            status="awaiting_input",
+        )
+        db.execute(
+            "INSERT INTO action_drafts VALUES('draft2',?,'thread',1,?,'{}')",
+            (phone.id, time.time() + 600),
+        )

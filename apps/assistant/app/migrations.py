@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 import time
 
-from . import store, schema3, schema4, schema5
+from . import store, schema3, schema4, schema5, schema6
 
 MARKER = "nova-release.json"
-VERSION = 5
+VERSION = 6
 SCHEMA = {
     "nova.db": """
 CREATE TABLE IF NOT EXISTS approval_bindings(id TEXT PRIMARY KEY, digest TEXT NOT NULL);
@@ -94,6 +94,8 @@ def history(db, sql, *, before_planning=False, upgrading=False):
     for name, extra in schema5.SQL.items():
         if sql == SCHEMA[name] and (not upgrading or any(v == 5 for v, _ in records)):
             expected.append((5, checksum(extra)))
+    if sql == SCHEMA["nova.db"] and (not upgrading or any(v == 6 for v, _ in records)):
+        expected.append((6, checksum(schema6.SQL)))
     if records != expected:
         raise RuntimeError("Incompatible schema history")
     return True
@@ -107,7 +109,7 @@ def verify(full=True):
             if not history(db, sql):
                 raise RuntimeError("Migration missing")
             extra = {"events.db": PUSH_SQL + ";" + schema4.SQL, "conversations.db": schema3.SQL}
-            for statement in (sql + ";" + extra.get(name, "") + ";" + schema5.SQL.get(name, "")).split(";"):
+            for statement in (sql + ";" + extra.get(name, "") + ";" + schema5.SQL.get(name, "") + ";" + (schema6.SQL if name == "nova.db" else "")).split(";"):
                 if statement.strip().startswith("CREATE TABLE"):
                     table = statement.split("(")[0].split()[-1]
                     if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
@@ -162,6 +164,15 @@ def upgrade_actions(db, name):
         if statement.strip():
             db.execute(statement)
     db.execute("INSERT INTO schema_migrations VALUES(5,?,?)", (checksum(schema5.SQL[name]), time.time()))
+
+
+def upgrade_voice(db):
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=6").fetchone():
+        return
+    for statement in schema6.SQL.split(";"):
+        if statement.strip():
+            db.execute(statement)
+    db.execute("INSERT INTO schema_migrations VALUES(6,?,?)", (checksum(schema6.SQL), time.time()))
 
 
 def apply():
@@ -220,6 +231,14 @@ def apply():
                         if not history(db, SCHEMA[name], upgrading=True):
                             raise RuntimeError("Missing schema")
                         upgrade_actions(db, name)
+                state = {"version": 5, "state": "active"}
+            if state in ({"version": 5, "state": "active"}, {"version": 6, "state": "upgrading"}):
+                store.atomic_write(marker(), json.dumps({"version": 6, "state": "upgrading"}))
+                with closing(store.connect("nova.db")) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not history(db, SCHEMA["nova.db"], upgrading=True):
+                        raise RuntimeError("Missing schema")
+                    upgrade_voice(db)
                 verify()
                 store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "active"}))
                 return
@@ -261,6 +280,8 @@ def apply():
                     db.execute("INSERT INTO schema_migrations VALUES(2,?,?)", (checksum(PUSH_SQL), time.time()))
                     upgrade_planning(db)
                 upgrade_actions(db, name)
+                if name == "nova.db":
+                    upgrade_voice(db)
         verify()
         if state["source"] != source_digest():
             raise RuntimeError("Migration inputs changed. Restore the checkpoint")

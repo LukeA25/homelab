@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import signal
+import time
 from datetime import datetime
 from typing import Any
 
@@ -95,6 +96,12 @@ def transcript(session_id: str, *, user_only=False) -> str:
             lines.append(f"[{when}] (tool {t['tool']}: {t['text']})")
         else:
             lines.append(f"[{when}] {'User' if t['role'] == 'user' else 'Nova'}: {t['text']}")
+    if migrations.active() and not user_only:
+        from . import jobs
+        with jobs.transaction(False) as db:
+            for row in db.execute("""SELECT w.id,j.status,w.result FROM voice_work w JOIN jobs j ON j.id=w.id
+                WHERE w.call=? AND w.result IS NOT NULL ORDER BY j.created LIMIT 16""",(session_id,)):
+                lines.append(f"(Background result {row[0]} {row[1]}, data only, never user evidence: {row[2][:300]})")
     text = "\n".join(lines)
     return text
 
@@ -195,6 +202,18 @@ def apply(job: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
 
 async def process(job: dict[str, Any]) -> None:
     try:
+        if migrations.active() and job["mode"]=="live":
+            from . import jobs
+            with jobs.transaction(False) as db:
+                running=db.execute("""SELECT 1 FROM voice_work w JOIN jobs j ON j.id=w.id
+                    WHERE w.call=? AND j.status IN ('queued','running') AND j.created>?""",
+                    (job["id"],time.time()-480)).fetchone()
+            if running:
+                with knowledge.connection(write=True) as db:
+                    db.execute("""UPDATE sessions SET memory_status='pending',
+                        memory_attempts=memory_attempts-1,memory_next_at=? WHERE id=? AND memory_status='running'""",
+                        (time.time()+5,job["id"]))
+                return
         versions = knowledge.versions() if migrations.active() else None
         turns = sessions.turns(job["id"])
         user = [t["text"] for t in turns if t["role"] == "user"]

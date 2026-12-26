@@ -171,11 +171,11 @@ def create(
                 args
             ):
                 return pending
-        # A new request supersedes any older pending one for the same conversation.
+        # Replacing one operation leaves independent requests intact.
         conn.execute(
             "UPDATE approvals SET status = 'expired', resolved_at = ?, resolved_via = 'superseded' "
-            "WHERE status = 'pending' AND device_id = ? AND session_id IS ?",
-            (now, device_id, session_id),
+            "WHERE status = 'pending' AND device_id = ? AND session_id IS ? AND request_id IS ?",
+            (now, device_id, session_id, request_id),
         )
         conn.execute(
             "INSERT INTO approvals (id, capability, args_json, read_back, device_id, session_id, request_id, "
@@ -229,12 +229,14 @@ def expire_stale() -> None:
 def pending_for(device_id: str, session_id: str | None) -> dict[str, Any] | None:
     expire_stale()
     with _conn() as conn:
-        r = conn.execute(
+        rows = conn.execute(
             "SELECT * FROM approvals WHERE status = 'pending' AND device_id = ? AND session_id IS ? "
-            "ORDER BY created_at DESC LIMIT 1",
+            "ORDER BY created_at DESC LIMIT 2",
             (device_id, session_id),
-        ).fetchone()
-    return _row(r) if r else None
+        ).fetchall()
+    if len(rows)>1:
+        return {"ambiguous": True}
+    return _row(rows[0]) if rows else None
 
 
 def resolve(approval_id, decision, via, device, session_id):
@@ -251,8 +253,13 @@ def resolve(approval_id, decision, via, device, session_id):
         if not raw:
             return None
         row = _row(raw)
-        if via == "voice" and row["session_id"] != session_id:
-            return None
+        if via == "voice":
+            if row["session_id"] != session_id:
+                return None
+            if conn.execute("""SELECT 1 FROM approvals WHERE device_id=? AND session_id IS ?
+                AND id!=? AND status='pending' AND expires_at>?""",
+                (device.id,session_id,approval_id,time.time())).fetchone():
+                return None
         cap = registry.get(row["capability"])
         if not cap or cap.policy != "approval" or not device.allows(cap.scope):
             return None

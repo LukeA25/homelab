@@ -133,6 +133,26 @@ class Revision(Contract):
     revision: int = Field(gt=0)
 
 
+class Amendment(Revision):
+    instruction: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/jobs/{key}/amend", response_model=ActionResult)
+async def amend(key: str, body: Amendment, device=Depends(principal),
+                idempotency_key: str = Header(min_length=1, max_length=128)):
+    return await decide(device, key, body, idempotency_key, "amend")
+
+
+@router.get("/jobs/{key}/result")
+def voice_result(key: str, device=Depends(principal)):
+    from . import voice_work
+    with jobs.transaction(False) as db:
+        row = db.execute(voice_work.SELECT+"WHERE w.id=?", (key,)).fetchone()
+    if not row or not voice_work.allowed(row,device):
+        raise HTTPException(404, "Job unavailable")
+    return {"request":row["instruction"][:200], "result":row["result"]}
+
+
 class Resolution(Revision):
     decision: Literal["yes", "no"]
 
@@ -150,6 +170,14 @@ async def decide(device, key, body, token, operation):
     if not row["cancelable"] or row["revision"] != body.revision:
         result = ActionResult(status="conflict", request_id=rid, job_id=key,
                               error=ActionError(code="stale", message="Refresh job state"))
+    elif row["kind"] == "voice_work" and operation in ("cancel","amend"):
+        from . import voice_work
+        with jobs.transaction() as db:
+            updated = voice_work.revise(db, device, key, body.revision,
+                                        body.instruction if operation=="amend" else None)
+        result = ActionResult(status="success" if updated else "conflict",request_id=rid,job_id=updated or key)
+    elif operation=="amend" or row["kind"]=="voice_work":
+        result = ActionResult(status="conflict",request_id=rid,job_id=key)
     else:
         answer = body.decision if isinstance(body, Resolution) else "no"
         outcome = await dispatch.resolve_and_run(key, answer, "ui", CallContext(device, None, rid))
@@ -159,6 +187,9 @@ async def decide(device, key, body, token, operation):
         elif status not in ("pending", "outcome_unknown", "failed"):
             status = "conflict"
         result = ActionResult(status=status, request_id=rid, job_id=key)
+    if row["kind"]=="voice_work" and result.status=="conflict":
+        jobs.finish_request(device.id,receipt,result.model_dump())
+        raise HTTPException(409,detail(key,device))
     audit.operation("interaction", job_id=key, status=result.status)
     jobs.finish_request(device.id, receipt, result.model_dump())
     return result

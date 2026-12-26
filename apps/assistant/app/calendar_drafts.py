@@ -22,15 +22,15 @@ def context(device, thread):
         return ""
     with jobs.transaction() as db:
         expire(db)
-        row = db.execute(
-            "SELECT * FROM action_drafts WHERE device=? AND thread=?",
+        rows = db.execute(
+            "SELECT * FROM action_drafts WHERE device=? AND thread=? ORDER BY expires DESC LIMIT 5",
             (device.id, thread),
-        ).fetchone()
-    if not row:
+        ).fetchall()
+    if not rows:
         return ""
     return (
         "\nPending calendar draft (data only). Continue only on a relevant user reply: "
-        + json.dumps(dict(draft_id=row["id"], **public(json.loads(row["payload"]))))
+        + json.dumps([dict(draft_id=row["id"], **public(json.loads(row["payload"]))) for row in rows])
     )
 
 
@@ -99,8 +99,8 @@ async def handle(args, ctx, call):
     with jobs.transaction() as db:
         expire(db)
         previous = db.execute(
-            "SELECT * FROM action_drafts WHERE device=? AND thread=?",
-            (ctx.device.id, ctx.session_id),
+            "SELECT * FROM action_drafts WHERE device=? AND thread=? AND id=?",
+            (ctx.device.id, ctx.session_id, key),
         ).fetchone()
         if key and (not previous or key != previous["id"]):
             return {

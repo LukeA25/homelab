@@ -95,7 +95,7 @@ def next_update(device, key):
         return None
     with jobs.transaction(False) as db:
         rows = db.execute("""SELECT id,revision,title,status,scope FROM jobs WHERE device=? AND session=?
-            AND kind!='memory' AND status IN ('succeeded','failed','canceled') AND updated>?
+            AND kind NOT IN ('memory','voice_work') AND status IN ('succeeded','failed','canceled') AND updated>?
             ORDER BY updated DESC LIMIT 10""", (device.id, key, time.time()-900)).fetchall()
     if rows:
         with knowledge.connection(write=True) as db:

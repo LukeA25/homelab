@@ -9,6 +9,23 @@
 # read_back: required for approval; spoken back before the user says yes.
 
 capabilities:
+  - name: control_voice_work
+    app: nova
+    scope: nova.voice
+    policy: automatic
+    effect: write
+    summary: Cancel or replace a pending voice request in this conversation.
+    description: Use only for a user-requested change to a cancelable voice job. Use its exact ID and revision. For amend include a complete replacement instruction. Ask when ambiguous.
+    parameters:
+      type: object
+      properties:
+        action: {type: string, enum: [cancel, amend]}
+        id: {type: string, minLength: 1, maxLength: 64}
+        revision: {type: integer, minimum: 1}
+        instruction: {type: string, minLength: 1, maxLength: 2000}
+      required: [action, id, revision]
+      additionalProperties: false
+
   - name: close_session
     app: nova
     scope: nova.voice

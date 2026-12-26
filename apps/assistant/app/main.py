@@ -91,6 +91,8 @@ async def _startup() -> None:
         log.warning("Imported ASSISTANT_DEVICE_TOKEN as device %s; revoke it after enrolling devices", devices.LEGACY_ID)
 
     if migrations.active():
+        from . import voice_work
+        app.state.voice_worker = asyncio.create_task(voice_work.supervisor())
         chat.recover()
         jobs.beat("gateway")
         app.state.heartbeat = asyncio.create_task(jobs.heartbeat("gateway"))
@@ -99,6 +101,8 @@ async def _startup() -> None:
 @app.on_event("shutdown")
 async def _shutdown() -> None:
     if app.state.heartbeat:
+        app.state.voice_worker.cancel()
+        await asyncio.gather(app.state.voice_worker, return_exceptions=True)
         app.state.heartbeat.cancel()
         await asyncio.gather(app.state.heartbeat, return_exceptions=True)
     for task in list(chat.running.values()):

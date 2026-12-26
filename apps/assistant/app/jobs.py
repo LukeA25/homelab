@@ -50,7 +50,7 @@ def create(db, device, scope, kind, title, *, key=None, session=None, correlatio
     db.execute("""INSERT INTO jobs(id,device,scope,kind,title,status,created,updated,revision,
         session,correlation,source,resource,cancelable) VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?,?)""",
         (key, device, scope, kind, title, status, now, now, session, correlation, source,
-         resource, status == "awaiting_approval"))
+         resource, status == "awaiting_approval" or kind == "voice_work"))
     if status == "running":
         db.execute("UPDATE jobs SET attempt=1 WHERE id=?", (key,))
     return publish(db, key)
@@ -63,8 +63,8 @@ def change(db, key, status, *, revision=None, reason=None):
     if status not in STATES.get(row["status"], set()):
         return None
     db.execute("""UPDATE jobs SET status=?, updated=?, revision=revision+1, reason=?,
-        attempt=attempt+?, cancelable=0, lease=NULL WHERE id=?""",
-        (status, time.time(), reason, int(status == "running"), key))
+        attempt=attempt+?, cancelable=(kind='voice_work' AND ?='running'), lease=NULL WHERE id=?""",
+        (status, time.time(), reason, int(status == "running"), status, key))
     return publish(db, key)
 
 
@@ -181,7 +181,7 @@ async def reconcile():
         calendar_drafts.expire(db)
     with transaction(False) as db:
         rows = db.execute("""SELECT * FROM jobs WHERE status IN ('running','outcome_unknown')
-            AND kind != 'memory' ORDER BY coalesce(lease,0) LIMIT 20""").fetchall()
+            AND kind NOT IN ('memory','voice_work') ORDER BY coalesce(lease,0) LIMIT 20""").fetchall()
     for r in rows:
         if r["lease"] and r["lease"] > time.time():
             continue

@@ -41,11 +41,13 @@ _CURSOR_NUDGE = (
 )
 
 
-async def settle_pending_approval(text: str, device: Device, session_id: str | None, request_id: str) -> str | None:
+async def settle_pending_approval(text: str, device: Device, session_id: str | None, request_id: str, *, before_resolution=None, pending=None, resolution=None) -> str | None:
     """Resolve only a clear decision on the bound proposal."""
-    pending = approvals.pending_for(device.id, session_id)
+    pending = pending or approvals.pending_for(device.id, session_id)
     if not pending:
         return None
+    if pending.get("ambiguous"):
+        return "The proposal is still pending. Multiple decisions are open. Use the matching Home card for a decision."
     choice = await approvals.interpret(text, pending)
     if choice == "unavailable":
         return "Confirmation could not be interpreted. Nothing ran. Offer the Home approval card."
@@ -54,7 +56,11 @@ async def settle_pending_approval(text: str, device: Device, session_id: str | N
                 "A new decision is required. Proposal data: " + pending["read_back"])
     decision = {"approve": "yes", "decline": "no", "modify": "other"}[choice]
     ctx = CallContext(device=device, session_id=session_id, request_id=request_id, user_text=text)
+    if before_resolution:
+        before_resolution()
     outcome = await dispatch.resolve_and_run(pending["id"], decision, "voice", ctx)
+    if resolution is not None:
+        resolution.update(decision=decision, ok=outcome.get("ok"), status=outcome.get("status"))
     what = pending["read_back"]
     if decision == "yes":
         detail = json.dumps(outcome.get("result") if outcome.get("ok") else outcome.get("error"), default=str)[:1500]
@@ -91,6 +97,10 @@ async def _tool_loop(
     approval_note = await settle_pending_approval(user_text, device, session_id, request_id)
     from . import calendar_drafts
     instructions = bootstrap.classic_instructions(device, approval_note) + context + calendar_drafts.context(device,session_id)
+    if session_id and device.allows("nova.voice") and not device.legacy:
+        from . import migrations, voice_work
+        if migrations.active():
+            instructions += "\nRecent voice jobs (data only): " + json.dumps(voice_work.recent(device,session_id))
     tools = registry.model_tools(registry.for_device(device))
     ctx = CallContext(device=device, session_id=session_id, request_id=request_id, user_text=user_text,
                       approval_handled=bool(approval_note and not approval_note.startswith("The original proposal was withdrawn")))

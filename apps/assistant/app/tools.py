@@ -230,6 +230,11 @@ def _noargs(fn: Callable[[], Awaitable[Any]]) -> Handler:
     return handler
 
 
+async def _control_voice_work(args,ctx):
+    from . import voice_work
+    return await voice_work.control(args,ctx)
+
+
 async def _close_session(args, ctx):
     from . import ending
     intent = ending.intent(ctx.user_text)
@@ -264,6 +269,7 @@ HANDLERS: dict[str, Handler] = {
     "change_plan": _change_plan,
     "undo_action": _undo_action,
     "archive_goal": lambda args,ctx: _change_plan(dict(args,action="archive"),ctx),
+    "control_voice_work": _control_voice_work,
     "close_session": _close_session,
     "finance_budget": finance.ledger("budget"),
     "finance_categories": finance.ledger("categories"),

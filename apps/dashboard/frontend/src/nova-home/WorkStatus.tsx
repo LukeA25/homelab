@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 type Job = {
   id: string;
   title: string;
+  kind: string;
   revision: number;
   status: string;
   cancelable: boolean;
@@ -33,24 +34,51 @@ function JobLine({ job, refresh }: { job: Job; refresh: () => void }) {
     return () => clearInterval(timer);
   }, [job.status]);
   const seconds = Math.max(0, Math.round((done(job) ? job.updated : now / 1000) - job.created));
-  async function cancel() {
+  const [expanded, expand] = useState(false);
+  const [detail, setDetail] = useState<{request: string; result?: string}>();
+  const [instruction, setInstruction] = useState("");
+  useEffect(() => {
+    if (!expanded || job.kind !== "voice_work") return;
+    const controller = new AbortController();
+    fetch(url + "/" + encodeURIComponent(job.id) + "/result", {
+      signal: controller.signal, cache: "no-store",
+    }).then(async response => {
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!controller.signal.aborted) setDetail(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("Unable to load this request.");
+    });
+    return () => controller.abort();
+  }, [expanded, job.id, job.kind, job.revision]);
+  async function change(operation: "amend" | "cancel") {
     setBusy(true);
     try {
-      const res = await fetch(url + "/" + encodeURIComponent(job.id) + "/cancel", {
+      const res = await fetch(url + "/" + encodeURIComponent(job.id) + "/" + operation, {
         method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ revision: job.revision }), signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({ revision: job.revision, instruction: operation === "amend" ? instruction.trim() : undefined }), signal: AbortSignal.timeout(8000),
       });
       if (!res.ok || (await res.json()).status !== "success") throw new Error();
       refresh();
     } catch {
-      setError("Cancellation unconfirmed. Check the latest status.");
+      setError("Change unconfirmed. Check the latest status.");
     } finally { setBusy(false); }
   }
-  return <details className="job-line">
-    <summary>{job.title} <span>{labels[job.status]}{job.progress != null && " · " + job.progress + "%"}</span></summary>
+  return <details className="job-line" onToggle={event => expand(event.currentTarget.open)}>
+    <summary>{job.title} <span>{job.kind === "voice_work" && job.reason ? job.reason : labels[job.status]}{job.progress != null && " · " + job.progress + "%"}</span></summary>
     <small>{seconds}s elapsed · Updated {new Date(job.updated * 1000).toLocaleTimeString()}</small>
-    {job.reason && <p>{job.reason}</p>}
-    {job.cancelable && <button disabled={busy} onClick={cancel}>Cancel request</button>}
+    {job.kind !== "voice_work" && job.reason && <p>{job.reason}</p>}
+    {detail && <p>{detail.request}</p>}
+    {detail?.result && <p>{detail.result}</p>}
+    {job.kind === "voice_work" && job.cancelable && <form onSubmit={event => {
+      event.preventDefault();
+      if (!busy && instruction.trim()) void change("amend");
+    }}>
+      <input aria-label="Replacement request" placeholder="Replace with…" maxLength={2000}
+        value={instruction} onChange={event => setInstruction(event.target.value)} />
+      <button disabled={busy || !instruction.trim()}>Replace</button>
+    </form>}
+    {job.cancelable && <button disabled={busy} onClick={() => change("cancel")}>Cancel request</button>}
     {error && <p role="alert">{error}</p>}
   </details>;
 }

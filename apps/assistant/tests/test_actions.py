@@ -367,7 +367,10 @@ def test_v4_to_v5_resume(phone, monkeypatch):
         with store.connect(name) as db:
             for table in tables:
                 db.execute(f"DROP TABLE {table}")
-            db.execute("DELETE FROM schema_migrations WHERE version=5")
+            if name == "nova.db":
+                db.execute("DROP TABLE voice_steps")
+                db.execute("DROP TABLE voice_work")
+            db.execute("DELETE FROM schema_migrations WHERE version>=5")
     migrations.marker().write_text('{"version":4,"state":"active"}')
     original = migrations.upgrade_actions
 

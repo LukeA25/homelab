@@ -237,8 +237,11 @@ def test_phase_three_live_resume_payload(fake):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("explicit_phrase,playback_event", [(False, True), (True, True), (True, False)])
-def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, explicit_phrase, playback_event):
+@pytest.mark.parametrize("explicit_phrase,playback_event,client", [
+    (False, True, False), (True, True, False), (True, False, False),
+    (True, True, True), (True, False, True)])
+def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, explicit_phrase, playback_event, client):
+    monkeypatch.setenv("NOVA_CLIENT_DELEGATION", PHONE.id if client else "")
     monkeypatch.setattr(live, "FINAL_REPLY_GRACE_S", 0.05)
     from datetime import UTC, datetime, timedelta
 
@@ -257,14 +260,19 @@ def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, exp
     async def run():
         out = await live.start(PHONE, OFFER, checkin=notifications.card(card, PHONE))
         payload = fake.created["payload"]["session"]
-        for prompt in [payload["instructions"], payload["delegation"]["responses"]["instructions"]]:
+        prompts = [payload["instructions"]]
+        if client:
+            assert payload["delegation"]["type"] == "client"
+        else:
+            prompts.append(payload["delegation"]["responses"]["instructions"])
+        for prompt in prompts:
             assert "say why NOVA sent this check-in" in prompt
             assert "Review the weekend plan" in prompt
         assert out["checkin_opening"]
         assert "response.create" not in fake.sent_types()
         assert await live.open_checkin(out["conversation_id"], PHONE)
         assert not await live.open_checkin(out["conversation_id"], PHONE)
-        assert fake.sent_types().count("response.create") == 1
+        assert fake.sent_types().count("response.create") == (0 if client else 1)
         session = live._ACTIVE[out["conversation_id"]]
         if explicit_phrase:
             await session._delta("user","Please mark the check-in as complete.")

@@ -304,3 +304,60 @@ Phase 3 passed the core live recall and continuity checks above. Keep its remain
 **Deployment.** Gateway and engine healthy and ready together on schema 5. Verified the primary device's voice, backend and text prompts contained all three local evening appointments including the externally moved call. Retained nova-recovery:pre-agenda-context and verified the previous encrypted checkpoint in isolation. No migration required.
 
 **Device retest.** Spoken gap selection and end-to-end timing pending.
+
+### Phase 5 acceptance review · 2026-12-24
+
+**Additional live evidence.** The December 23 voice logs show successful scheduling with linked prep, moves and cancellation on schema 5, and a later voice session on f93dbc9 identified both evening commitments and saved two requested call moves. The weekly wake change was verified in saved state. Physical TV and light execution still needs observation.
+
+**Gate remains open.** Live one-off calendar writes, conflict detection and external edits have evidence. The formal iCloud recurrence and linked wake scenario awaits a designated test calendar. Goal progress parity and deduplication, pause and target history, task and Homework workflows with delivery checks, and the distinction between planned and completed activity still need complete acceptance evidence. See PHASE_5.md for remaining implementation and validation.
+
+**December 26 device report.** Luke confirmed that wake changes work and NOVA can read his Gym progress. The report covers those user-visible behaviors. Calendar-triggered wake adjustments on a recurring test event, Gym deduplication and pause history, and the full personal-task and Homework workflow still need acceptance evidence.
+
+### Phase 5 text task fix · 2026-12-26
+
+**Device evidence before fix.** The text session successfully read Homework and found a free slot. Both task requests failed after four attempts each, and no matching task was saved. The text provider could require optional tool arguments, while creating a task requires omitting its ID.
+
+**Source and tests.** Revision 516eb07 explicitly preserves optional arguments in both voice and text tool declarations. Gateway argument validation remains in effect. All 210 assistant tests and 151 overlapping smoke tests passed.
+
+**Deployment.** Gateway and engine ready on 516eb07 and schema 5. Verified the live task tool declaration. The prior image is tagged nova-recovery:pre-optional-tool-args. The retained Phase 5 checkpoint passed the isolated restore rehearsal. No migration was needed.
+
+**Device retest.** Text task creation and the subsequent reminder workflow are pending.
+
+**Task retest on 516eb07.** Luke confirmed creation, rescheduling and completion worked. Live task history shows one 15-minute task created for December 26, moved to December 27, and marked done at revision 3. No linked reminder or separate reminder matching the test name existed, so this retest establishes task persistence and edits. An earlier linked reminder cancellation with zero push attempts is recorded above.
+
+**Additional device acceptance.** Luke confirmed that recurrence and moving an event worked in his earlier test. He also asked NOVA to add a workout he had already done and confirmed it did not create a duplicate. This records the user-visible results of those scenarios. The calendar-triggered wake link, goal pause and target history, and Homework with an open assignment remain separate checks.
+
+**Acceptance scope update.** Luke confirmed a one-time wake change for tomorrow worked. Record the dated wake override as passed. At Luke's direction, defer the additional Gym goal-history and Homework-with-an-open-assignment checks. Earlier device evidence covers Gym progress visibility and deduplication, and Homework correctly returned no open assignments during the test. The automatic link from a calendar cancellation to a dated wake change remains unverified on device. The manual override and recurrence checks do not exercise that link together.
+
+**Phase 5 device sign-off.** Luke deferred live testing of automatic wake adjustments triggered by calendar cancellations. Manual dated wake changes passed. The agreed device checklist is complete with the calendar-linked wake, additional Gym history, and open-assignment Homework checks deferred. The linked wake behavior has automated coverage and remains unverified on device. Preserve the deferred checks for future use of those workflows.
+
+## Phase 6 · Planning only · 2026-12-26
+
+Luke accepted Phase 5 with the three recorded device deferrals. [Detailed Phase 6 plan](PHASE_6.md) awaits review. Baseline 516eb07, schema 5 and protocol 3 per the last paired deployment. The initial GPT-Live API review supports a client delegation experiment. Real account, sideband and phone behavior require the 6.1a probe.
+
+| Milestone | Dependency | Acceptance evidence to collect |
+|---|---|---|
+| 6.1 Async voice and execution | Phases 3–5 | A01, A02, A24, paired latency and cost, overlapping voice and jobs, delivery, correction, cancellation, approvals and recovery |
+| 6.2 Evidence and simulation | 6.1 | Scoped planning inputs, A10–12 regressions, synthetic clock, memory and location fixtures |
+| 6.3 Personalized passes | 6.2 | A06, A08, A13–15, A24, live-authorized dry runs, Focus, follow-up and autonomy |
+| 6.4 Artifacts and revisions | 6.1–2 | A16, shared renderer, progress, revision and cross-mode tests |
+| 6.5 Custom rendering | 6.4 | A16, isolation, responsiveness and Luke’s visual review |
+| 6.6 Release and exit | All above | Recovery rehearsal, readiness, measured phone acceptance and Phase 7 decision |
+
+**Source** — planning documents only. **Tests** — pending implementation. **Deployment** — pending. **Device acceptance** — pending. Stop for plan review before implementation.
+
+## Phase 6.1 · Asynchronous voice candidate
+
+2026-12-26 · Luke authorized implementation and testing of 6.1. Base 516eb07. [Design and rollout controls](PHASE_6.md). Milestone remains open.
+
+**Source** — Added client delegation, transcript intake, durable job leases and fenced steps, scoped direct routing and bounded Luna execution, independent approval and draft handling, same-thread delivery, memory deferral, cancellation and replacement in Home and tools. Added schema 6, recovery checks, timing marks and offline benchmark. Existing persona remains editable through the gateway.
+
+**Automated evidence** — 228 assistant tests and 169 smoke tests passed, with overlapping coverage and 18 deprecation warnings per run. Dashboard production build and Caddy validation passed. Chromium fixtures at 375 and 1280 px passed job details, replace, cancel, approval, decline, undo, goal, task and layout checks. Tests covered replay, trailing negation, read recovery, uncertain submitted writes, amendment races, scope loss, multiple proposals, approval arrival during interpretation, check-in opening and closing in both modes and memory after disconnect. Retained pre-actions encrypted archive restored in a network-isolated container. Verified 31 files and restored table counts, two upgrades, rollback and upgraded restore. Separate schema 5 fixture retained a pending calendar draft across an interrupted upgrade and retry.
+
+**Provider evidence** — Real GPT-Live-1.2 WebRTC with synthesized audio and isolated adapters. During a delayed lookup, client mode answered an unrelated arithmetic question and spoke the lookup result on arrival. In a matched gateway comparison a 12 s bedroom read was followed by a living-room light command. From last meaningful input delta to simulated write, Responses took 7.10 s and client delegation took 0.47 s. The client trial spoke the second result first and started the first result 1.12 s after the read finished. A repeat client run produced both automatic results and one simulated write at 0.62 s after the final word. No live device writes. An earlier fast synthetic utterance lost its opening words and one fixture reported the wrong room. Those runs do not establish first-word reliability. These are sideband transcript timings and adapter observations, not measured iPhone playback or production savings.
+
+**Local timing** — scripts/nova-voice-bench.py, 20 network-isolated commands with final input and delegation together. Median/p95 milliseconds were 354/377 to queue creation, 403/432 to simulated dispatch and 466/494 from completion to local submission. The 320 ms trailing-word guard exceeds the 250 ms proposed acceptance target for simultaneous input. Keep the guard until earlier durable intake can reject incomplete commands safely. The local result path narrowly met 500 ms in this sample.
+
+**Deployment** — No production migration, release, push or device enablement. Default remains Responses. The next release requires a current checkpoint and paired gateway and engine rollout with Home and Caddy.
+
+**Device and remaining gates** — Pending A01/A02/A24 on the selected iPhone, matched cold and warm phone trials with costs, barge-in, first-word capture, correction and cancellation during actual speech, overlapping approval and reconnect twice with text handoff. Verify provider timeout, engine outage and domain-specific reconciliation before broad rollout. Work within one instruction is ordered, but cross-job dependency resolution and automatic recovery of ambiguous writes remain limited. Visual generation belongs to 6.4. No 6.2 work started.

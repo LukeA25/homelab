@@ -2,6 +2,11 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 6.1 candidate
+
+- Add opt-in GPT-Live client delegation, a gateway job supervisor, scoped result delivery and Home request replacement. Preserve independent approvals and calendar drafts in one thread.
+- Schema 6 changes nova.db and requires a paired assistant and engine release. Rehearse the encrypted checkpoint before upgrading. See [the Phase 6 runbook](docs/nova/PHASE_6.md) for controls, timing checks and recovery.
+
 ## NOVA V2 Phase 5
 
 Text and voice tool declarations now explicitly preserve optional fields. Creating a personal task in text can omit its ID while the gateway continues to validate arguments.
