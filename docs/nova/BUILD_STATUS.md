@@ -361,3 +361,11 @@ Luke accepted Phase 5 with the three recorded device deferrals. [Detailed Phase 
 **Deployment** — No production migration, release, push or device enablement. Default remains Responses. The next release requires a current checkpoint and paired gateway and engine rollout with Home and Caddy.
 
 **Device and remaining gates** — Pending A01/A02/A24 on the selected iPhone, matched cold and warm phone trials with costs, barge-in, first-word capture, correction and cancellation during actual speech, overlapping approval and reconnect twice with text handoff. Verify provider timeout, engine outage and domain-specific reconciliation before broad rollout. Work within one instruction is ordered, but cross-job dependency resolution and automatic recovery of ambiguous writes remain limited. Visual generation belongs to 6.4. No 6.2 work started.
+
+### 6.1 primary phone rollout · 2026-12-27
+
+**Deployment** — Deployed 6d67df1 to the gateway and engine, plus Home and the Caddy routes. Readiness confirmed schema 6, protocol 3 and matching revisions after releasing the hold. HTTPS Home and both job routes returned 401 without a session. The primary push device is active and has both voice and memory scopes. This release set `NOVA_CLIENT_DELEGATION=primary` on the gateway container. Reapply it on a manual recreate while the phone trial is active. An empty value returns new sessions to Responses mode.
+
+**Recovery** — Retained `~/nova-backups/nova-before61-20261227T000348Z.tar.gpg`. SHA-256 `33342d8ae8df5fdd43f4a9f6a4afde01fafb11dc1a848ca28b382baaf6587e3e`. The isolated rehearsal verified 32 files, all restored table counts, two upgrades, rollback and restoration of the upgraded copy. Previous images are tagged `nova-recovery:pre61-gateway`, `nova-recovery:pre61-engine` and `nova-recovery:pre61-dashboard`.
+
+**Device acceptance** — Pending Luke’s tests on the selected iPhone. Keep 6.1 open and 6.2 on hold until review.
