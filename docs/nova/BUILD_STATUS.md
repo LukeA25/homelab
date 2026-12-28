@@ -377,3 +377,13 @@ Luke accepted Phase 5 with the three recorded device deferrals. [Detailed Phase 
 **Timing** — The lights-off request took about 1.3 s from queue creation to the recorded tool result, then 1.6 s to provider injection acknowledgment. The transcript was saved another 1.4 s later. Transcript save time does not measure the start of audible speech. This test did not include a matched Responses baseline or overlapping operations.
 
 **Source and tests** — Local fix resolves unique course numbers using the Homework catalog, preserves ambiguity and validation feedback, and routes polite explicit light commands without Luna. The contextual “turn it off” still uses Luna. 31 focused adapter, registry and voice tests passed. Production remains on 6d67df1.
+
+### 6.1.1 conversational inference · 2026-12-28
+
+**Source** — 4ea235f adds scoped recent app references for voice and text, interpretation of missing details and corrections, course and calendar search, relative lighting, Gym set reuse, partial manual Finance edits, conversational controls and preference learning in the existing memory pass. Defaults include bedroom for “my lights” and 30 minutes for routine timed calls and meetings when duration is missing. See [Phase 6](PHASE_6.md).
+
+**Tests** — 239 assistant tests, 173 overlapping smoke tests and one isolated Finance contract test passed. A synthetic Luna interaction used “math class” with a mocked Homework write and resolved “remind me about it in ten” to the same assignment and a ten-minute delay. An initial fixture omitted schedule inspection and was corrected before repeating the test.
+
+**Deployment** — Finance and the paired assistant and engine were released. Protocol 3, schema 6 and revision 4ea235f matched with the engine held and after release. Verified primary phone routing, direct “my lights” routing, live resolution of “my math class” to MATH 2810 and a Finance read. The verified online checkpoint is ~/nova-backups/before-inference-20261228T022226Z.tar.gpg with SHA-256 11eaaa7f2196fd6f750f6cc7768f45abad41034d8be3d85edb486a3d05530552. Recovery images use nova-recovery:pre-inference-gateway, pre-inference-engine and pre-inference-finance. Restore the gateway and engine together before reverting Finance. Reapply NOVA_CLIENT_DELEGATION=primary on gateway recreation during this trial.
+
+**Device** — Awaiting iPhone verification, including contextual corrections, first-word capture, latency and overlapping work. Phase 6.1 remains open.
