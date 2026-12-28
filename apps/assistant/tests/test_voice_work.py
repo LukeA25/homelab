@@ -521,6 +521,20 @@ async def test_partial_request_reports_confirmed_step(
 
 
 @pytest.mark.asyncio
+async def test_explanation_survives_a_visual_that_cannot_start(phone, monkeypatch):
+    async def full(args, ctx):
+        return {"ok": False, "error": "Several visuals are already in progress"}
+
+    phone = devices.enroll("drawer", ["nova.voice", "nova.visuals"])[0]
+    monkeypatch.setitem(tools.HANDLERS, "create_visual", full)
+    scripted(monkeypatch, ("create_visual", {"request": "How requests flow"}), "Requests go through the gateway.")
+    key = submit(phone, "Explain how requests flow")
+    await voice_work.run(voice_work.claim())
+    row = state(key)
+    assert row["status"] == "succeeded" and row["result"] == "Requests go through the gateway."
+
+
+@pytest.mark.asyncio
 async def test_provider_failure_after_confirmed_step(phone, monkeypatch):
     async def add(args, ctx):
         return {"id": 7, "title": args["title"]}

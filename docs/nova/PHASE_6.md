@@ -131,6 +131,8 @@ For phone acceptance, create an assignment by subject, say “remind me about it
 
 **Visuals** — `artifacts.py` stores requests, builds in the engine and publishes immutable revisions. `visual_spec.py` holds the block types, limits, markup allowlist and named edits. Charts may only use supplied numbers unless marked illustrative. The shared renderer in `apps/dashboard/frontend/src/visuals/` has no Home dependencies. Reads check the owning device and the scopes of the source.
 
+**When to draw** — NOVA draws on request, and on its own when a picture clearly adds to an explanation. It does not offer first. Quick facts, status and personal conversation stay spoken. The voice model delegates explanations so the backend can judge. Architecture changes use `nova_architecture_change`, which keeps reviewed parts and marks described additions. `scripts/nova-visual-judgment.py` checks the judgment.
+
 **Isolation** — Static custom markup renders in a frame with scripts disabled. Interactive programs return drawing operations from a worker with no network, storage or page access. The frame first proves on the device that its origin is opaque, network requests fail and a runaway loop can be stopped. Any failure shows the text description.
 
 **Forgetting** — Following Luke's decision, forgetting changes saved long-term memory only. Visuals stay, like transcripts.

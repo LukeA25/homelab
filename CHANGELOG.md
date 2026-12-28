@@ -10,6 +10,11 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 - Run generated interactive programs only in a terminable worker inside an opaque-origin frame that proves its isolation on each device first. Turn off with `NOVA_INTERACTIVE_VISUALS=0`, or all visuals with `NOVA_VISUALS=0`, in both stacks.
 - Add exact Caddy routes for `/api/v2/checkins` and `/api/v2/artifacts`. Architecture visuals use the reviewed `apps/assistant/app/topology.yaml`.
 
+## NOVA V2 visual judgment
+
+- NOVA decides for itself when a visual adds to an explanation and draws it without asking. Explicit requests always draw, and "no visuals" lasts for the conversation. The rules are `VISUALS` and `VOICE_VISUALS` in `bootstrap.py` and reach only devices with `nova.visuals`. No schema change. Release the gateway and engine together.
+- Add the `nova_architecture_change` source, which starts from the reviewed topology and may add the parts the user describes. A visual that cannot start no longer replaces the spoken explanation. Check the judgment with `scripts/nova-visual-judgment.py`.
+
 ## NOVA V2 Phase 6.1.1
 
 - Stop repeated confirmations. A casual "yeah" now approves even when NOVA paraphrased the question. Homework and guitar deletions run directly when the user's words clearly request the item, controlled by `ask: unclear` in the capability index. Finance, coding and protected operations still ask once.

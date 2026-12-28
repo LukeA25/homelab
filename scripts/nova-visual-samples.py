@@ -26,6 +26,8 @@ CASES = {
     "mechanism": (dict(request="Draw how a guitar string's harmonics divide the string at the 12th, 7th and 5th frets. "
                                "I want it to look like the actual string and frets."),
                   "Make the 7th fret harmonic amber."),
+    "change": (dict(request="Show what changes in NOVA if a message queue is added between the gateway and the engine.",
+                    source="nova_architecture_change"), None),
     "interactive": (dict(request="Show how sample rate affects a sampled sine wave, with a slider I can drag, so I can "
                                  "see aliasing."), None),
 }

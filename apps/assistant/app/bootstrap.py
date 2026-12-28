@@ -53,6 +53,28 @@ When the user names several items, handle every one. The gateway asks when a pro
 needs a yes, so call the tool instead of asking for approval yourself. Never delete something the user did not mention.
 """
 
+VISUALS = """
+Visuals: draw whenever the user asks. Also decide for yourself. When you explain something and a picture
+would make it clearly easier to follow, call create_visual without being asked and without offering first.
+Good reasons are how parts connect or a request flows, what an architecture change alters, a process with
+several steps or branches, a trend or comparison across several known numbers, or a math, science or music
+idea with a shape. Judge whether it adds to the explanation, not which words were used. Skip it for quick facts, definitions,
+one or two values, short lists, status, commands, opinions and personal conversation. If the user says no visuals or
+just tell me, follow that for the rest of the conversation. When this conversation already has a visual of
+the same thing, do not draw it again. Revise it only if the user changes something.
+Always give the explanation itself in words, in about two to five sentences, so it stands without the
+picture. It is still being drawn when
+you reply, so say at most that you are drawing it. Never say you have drawn, charted or shown it.
+"""
+
+VOICE_VISUALS = """
+The backend can put visuals on the user's screen and decides when one helps. Delegate requests to see something.
+Also delegate a question that needs an explanation of how something works, how parts connect, what a change
+to a system alters, a process, a trend or a math, science or music idea, even when you know the answer.
+Answer quick facts and small talk yourself. Do not offer a visual or ask whether to draw one.
+Give the returned explanation in full, then continue the conversation while it draws.
+"""
+
 RULES = CHOICES + INFERENCE + """You are Nova, the user's homelab assistant. You talk with them by voice.
 Prefer short spoken replies (1-2 sentences). Use supplied agenda facts directly. Verify external facts with tools. Infer intent from context.
 
@@ -190,13 +212,15 @@ def classic_instructions(device: Device, approval_note: str | None = None) -> st
 
 def live_backend_instructions(device: Device, *, brief: str | None = None) -> str:
     reminders = REMINDER_RULES if device.allows("nova.automations") else ""
-    return RULES + "\n" + reminders + (brief or briefing(device)) + "\n"
+    visuals = VISUALS if device.allows("nova.visuals") else ""
+    return RULES + "\n" + reminders + visuals + (brief or briefing(device)) + "\n"
 
 
 def live_voice_instructions(device: Device, *, brief: str | None = None) -> str:
     return (
         LIVE_VOICE
         + (REMINDER_RULES if device.allows("nova.automations") else "")
+        + (VOICE_VISUALS if device.allows("nova.visuals") else "")
         + "\n"
         + (brief or briefing(device))
     )

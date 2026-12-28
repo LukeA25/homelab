@@ -415,17 +415,19 @@ capabilities:
     effect: write
     summary: Draw a chart, diagram, timeline, table or custom illustration on the user's screen in the background.
     description: >-
-      Use when the user asks to draw, show, diagram, chart or visualize something, or accepts an offer to.
+      Use when the user asks to draw, show, diagram, chart or visualize something, and on your own judgment when
+      a picture clearly adds to an explanation you are giving.
       Describe the purpose, what must appear, how parts relate and any layout wishes from the conversation in
-      request. Put exact numbers and facts in facts, and never invent data. For NOVA's own architecture use source
-      nova_architecture. For the user's schedule, goals or week use source my_week. It appears on screen by itself,
+      request. Put exact numbers and facts in facts, and never invent data. For NOVA's own architecture as it is now use source
+      nova_architecture. For a proposed or recent change to it use nova_architecture_change and describe what is
+      added, removed or moved. Both return the reviewed parts and links, so base your explanation on them. For the user's schedule, goals or week use source my_week. It appears on screen by itself,
       so say it is being drawn and continue the conversation. Do not describe the finished picture.
     parameters:
       type: object
       properties:
         request: {type: string, minLength: 3, maxLength: 2000}
         facts: {type: string, maxLength: 8000}
-        source: {type: string, enum: [nova_architecture, my_week]}
+        source: {type: string, enum: [nova_architecture, nova_architecture_change, my_week]}
       required: [request]
       additionalProperties: false
 

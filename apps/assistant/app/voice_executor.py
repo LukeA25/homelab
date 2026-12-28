@@ -454,7 +454,8 @@ async def reason(work, device, prompt, items, tools, client):
                 "outcome_unknown",
                 "The operation is still unconfirmed. Check its status before retrying.",
             )
-        if not out["ok"]:
+        if not out["ok"] and item.name != "create_visual":
+            # A visual that cannot start must not replace the explanation.
             detail = out.get("result") or out
             if detail.get("question"):
                 return "question", detail["question"]

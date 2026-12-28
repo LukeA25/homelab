@@ -223,6 +223,33 @@ async def test_architecture_uses_only_the_reviewed_topology(phone):
     assert artifacts.view(phone, made["artifact"])["sources"][0]["kind"] == "reviewed"
 
 
+@pytest.mark.asyncio
+async def test_architecture_change_may_add_the_described_part(phone):
+    queue = spec(diagram(node("gateway", 0, 0), node("queue", 0, 1, tone="amber"),
+                         edges=[edge("gateway", "queue", dashed=True)]))
+    made, state, provider = await draw(phone, queue, source="nova_architecture_change")
+    assert state == "succeeded" and "current reviewed architecture" in provider.calls[0]["prompt"]
+    assert artifacts.view(phone, made["artifact"])["sources"][0]["kind"] == "described"
+
+
+@pytest.mark.asyncio
+async def test_architecture_tool_returns_the_facts_it_draws(phone):
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(device=phone, session_id=None)
+    out = await artifacts.create_tool(dict(request="How requests flow", source="nova_architecture"), ctx)
+    assert out["status"] == "queued" and "gateway" in out["architecture"]["nodes"]
+    assert "architecture" not in await artifacts.create_tool(dict(request="Chart my lifts"), ctx)
+
+
+def test_only_devices_with_visuals_are_told_to_draw(phone):
+    from app import bootstrap
+    other = devices.enroll("speaker", ["app.home"])[0]
+    for prompt in (bootstrap.live_voice_instructions, bootstrap.live_backend_instructions,
+                   bootstrap.classic_instructions):
+        assert "explanation" in prompt(phone) and "visual" in prompt(phone).lower()
+        assert "create_visual" not in prompt(other) and "visuals on the user" not in prompt(other)
+
+
 @pytest.mark.parametrize("html", [
     "<script>alert(1)</script>", "<img src=x onerror=alert(1)>", '<div onclick="x()">a</div>',
     '<a href="https://example.com">a</a>', '<svg><use href="#a"/></svg>', '<svg><foreignObject><p>a</p></foreignObject></svg>',
