@@ -340,6 +340,13 @@ HANDLERS: dict[str, Handler] = {
     "update_setting": _update_setting,
 }
 
+# Names the exact item for capabilities that ask only when a request is unclear.
+DESCRIBE = {
+    "delete_homework": homework.describe,
+    "guitar_delete_song": guitar.describe("songs"),
+    "guitar_delete_playlist": guitar.describe("playlists"),
+}
+
 
 def parse_tool_args(raw: str | None) -> dict[str, Any]:
     if not raw:

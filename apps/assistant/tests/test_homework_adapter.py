@@ -48,3 +48,8 @@ async def test_homework_creation_with_spoken_course(
     else:
         assert not output["ok"]
         assert output["result"]["question"]
+
+
+def test_course_names_match_across_plurals():
+    assert set(homework.words("VR projects")) <= set(homework.words("CS 4249 VR Project"))
+    assert homework.words("class") == ["class"]

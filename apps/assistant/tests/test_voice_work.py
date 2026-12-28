@@ -263,7 +263,7 @@ async def test_confirmation_wait_does_not_block_new_work(phone, monkeypatch):
     monkeypatch.setattr(voice_executor.openai_client, "_client", nullcontext)
     key = submit(phone, "Ask Cursor to add a chart")
     await voice_work.run(voice_work.claim())
-    assert "confirm" in state(key)["result"]
+    assert state(key)["result"].endswith("Should I go ahead?")
     pending = approvals.pending_for(phone.id, "thread")
     second = submit(phone, "Remind me in 4 minutes to stretch", 2)
     await voice_work.run(voice_work.claim())
@@ -588,3 +588,41 @@ def test_expired_lease_names_confirmed_steps(phone):
     row = state(key)
     assert row["status"] == "outcome_unknown"
     assert row["result"].startswith("Already done: add homework. Remaining: Interrupted")
+
+
+@pytest.mark.asyncio
+async def test_late_correction_edits_the_finished_request(phone, monkeypatch):
+    edits = []
+
+    async def change(args, ctx):
+        edits.append(args)
+        return {"ok": True, "id": "r1", "at": "3 PM", "status": "scheduled"}
+
+    monkeypatch.setitem(tools.HANDLERS, "change_reminder", change)
+    first = submit(phone, "Remind me in 5 minutes to stretch")
+    await voice_work.run(voice_work.claim())
+    assert state(first)["status"] == "succeeded" and len(edits) == 1
+    scripted(
+        monkeypatch,
+        ("control_voice_work", {"action": "amend", "id": first, "revision": 1, "instruction": "Remind me at 3"}),
+        ("change_reminder", {"action": "edit", "id": "r1", "delay_minutes": 60, "title": "Stretch", "body": "Stretch"}),
+        "It's set for three.",
+    )
+    key = submit(phone, "Actually, can you make it three?", span=2)
+    await voice_work.run(voice_work.claim())
+    row = state(key)
+    assert row["status"] == "succeeded" and row["result"] == "It's set for three."
+    assert len(edits) == 2
+
+
+@pytest.mark.asyncio
+async def test_settled_waits_for_a_running_request(phone):
+    key = submit(phone, "Are the bedroom lights on?")
+    work = voice_work.claim()
+    waiting = asyncio.create_task(voice_work.settled(phone, "thread", key))
+    await asyncio.sleep(0.15)
+    assert not waiting.done()
+    with jobs.transaction() as db:
+        voice_work.finish(db, work, "succeeded", "Yes.")
+    assert (await asyncio.wait_for(waiting, 2))["result"] == "Yes."
+    assert (await voice_work.settled(phone, "thread", "missing")) is None

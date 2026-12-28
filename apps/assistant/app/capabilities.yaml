@@ -7,6 +7,8 @@
 # policy:  automatic | approval | forbidden
 # effect:  read | write
 # read_back: required for approval; spoken back before the user says yes.
+# ask:     always (default) | unclear. "unclear" skips the question when the
+#          gateway finds that the user's own words already request the exact item.
 
 capabilities:
   - name: control_voice_work
@@ -624,9 +626,10 @@ capabilities:
     app: homework
     scope: homework.write
     policy: approval
+    ask: unclear
     effect: write
-    summary: Delete an assignment or its entire series with approval.
-    description: Confirm the assignment ID first. Only request entire series for explicit series deletion.
+    summary: Delete an assignment or its entire series. The gateway asks only if the request is unclear.
+    description: Look up the assignment ID, then call this without asking first. Only use entire series when the user asks for the whole series.
     read_back: "Permanently delete {target} for homework ID {id}?"
     parameters:
       type: object
@@ -869,9 +872,10 @@ capabilities:
     app: guitar
     scope: guitar.write
     policy: approval
+    ask: unclear
     effect: write
-    summary: Delete one guitar song after approval.
-    description: Delete one guitar song after approval.
+    summary: Delete one guitar song. The gateway asks only if the request is unclear.
+    description: Look up the song ID, then call this without asking first.
     read_back: "Permanently delete guitar song ID {id}?"
     parameters:
       type: object
@@ -928,9 +932,10 @@ capabilities:
     app: guitar
     scope: guitar.write
     policy: approval
+    ask: unclear
     effect: write
-    summary: Delete one guitar playlist after approval.
-    description: Delete one guitar playlist after approval.
+    summary: Delete one guitar playlist. The gateway asks only if the request is unclear.
+    description: Look up the playlist ID, then call this without asking first.
     read_back: "Permanently delete guitar playlist ID {id}?"
     parameters:
       type: object

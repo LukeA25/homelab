@@ -30,6 +30,7 @@ class Capability:
     description: str
     parameters: dict[str, Any] = field(hash=False)
     read_back: str | None = None
+    ask: str = "always"
 
 
 class ArgumentError(ValueError):
@@ -51,6 +52,7 @@ def load() -> dict[str, Capability]:
             description=" ".join(str(entry["description"]).split()),
             parameters=entry["parameters"],
             read_back=entry.get("read_back"),
+            ask=entry.get("ask", "always"),
         )
         _check(cap)
         if cap.name in caps:
@@ -75,6 +77,8 @@ def _check(cap: Capability) -> None:
         raise ValueError(f"{cap.name}: required parameter missing from schema")
     if any(spec.get("type") not in _TYPES for spec in props.values()):
         raise ValueError(f"{cap.name}: unsupported parameter type")
+    if cap.ask not in ("always", "unclear") or (cap.ask == "unclear" and cap.policy != "approval"):
+        raise ValueError(f"{cap.name}: invalid ask setting")
     if cap.policy == "approval" and not cap.read_back:
         raise ValueError(f"{cap.name}: approval capabilities need read_back")
 

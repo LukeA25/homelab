@@ -49,7 +49,11 @@ async def list_assignments(
 
 
 def words(label):
-    return re.findall(r"[a-z]+|[0-9]+", label.casefold())
+    # Spoken course names vary between singular and plural.
+    return [
+        w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+        for w in re.findall(r"[a-z]+|[0-9]+", label.casefold())
+    ]
 
 
 async def resolve_course(client, body):
@@ -145,6 +149,28 @@ async def edit_assignment(args, ctx):
         )
         response.raise_for_status()
         return response.json()
+
+
+async def describe(args):
+    """Name an assignment for a deletion decision, including any lookalikes."""
+    async with httpx.AsyncClient(timeout=8) as client:
+        response = await client.get(
+            settings()["homework_base_url"] + "/api/assignments"
+        )
+        response.raise_for_status()
+        rows = response.json()["assignments"]
+    item = next(r for r in rows if r["id"] == args["id"])
+    title = item["title"].casefold()
+    twins = sum(
+        r["id"] != item["id"] and not r.get("done") and r["title"].casefold() == title
+        for r in rows
+    )
+    label = f'the {item["courseCode"]} assignment "{item["title"]}" due {item["due"]}'
+    if args["target"] == "entire series":
+        label = f"every assignment in the series for {label}"
+    if twins:
+        label += f" ({twins} other open with the same title)"
+    return label
 
 
 async def delete_assignment(args, ctx):

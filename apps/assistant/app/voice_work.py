@@ -193,6 +193,20 @@ def recent(device, thread, exclude="", *, before=None):
     ]
 
 
+async def settled(device, thread, key, wait=8):
+    """Give an earlier request a moment to finish so a correction can see its result."""
+    deadline = time.monotonic() + wait
+    while True:
+        row = next((r for r in recent(device, thread) if r["id"] == key), None)
+        if (
+            not row
+            or row["status"] not in ("queued", "running")
+            or time.monotonic() >= deadline
+        ):
+            return row
+        await asyncio.sleep(0.1)
+
+
 async def control(args, ctx):
     if not ctx.session_id or not ctx.user_text:
         return {"ok": False, "error": "Choose a request in this conversation"}

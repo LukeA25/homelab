@@ -151,3 +151,90 @@ def test_decline_cannot_be_replayed(ran, decisions):
     settle("Actually, let's leave that alone")
     assert approvals.get(out["approval_id"])["status"] == "denied"
     assert settle("go ahead") is None and not ran
+
+
+@pytest.fixture
+def homework_rows(monkeypatch, decisions):
+    from app import devices, homework
+
+    devices.enroll("phone", ["*"])
+    deleted = []
+
+    async def describe(args):
+        return f'the MATH 2810 assignment "{args["id"]}"'
+
+    async def delete(args, ctx):
+        deleted.append((args["id"], ctx.approval_id))
+        return {"deleted": args["id"]}
+
+    monkeypatch.setitem(tools.DESCRIBE, "delete_homework", describe)
+    monkeypatch.setitem(tools.HANDLERS, "delete_homework", delete)
+    return deleted
+
+
+def remove(text, key=76):
+    ctx = CallContext(device=PHONE, session_id="s1", request_id="r1", user_text=text)
+    return asyncio.run(
+        dispatch.call("delete_homework", {"id": key, "target": "single assignment"}, ctx)
+    )
+
+
+def test_clear_delete_runs_once_without_asking(homework_rows, decisions):
+    decisions.append("requested")
+    out = remove("Delete the test assignment")
+    assert out == {"ok": True, "result": {"deleted": 76}}
+    assert len(homework_rows) == 1
+    row = approvals.get(homework_rows[0][1])
+    assert row["status"] == "executed" and row["resolved_via"] == "request"
+
+
+@pytest.mark.parametrize("choice", ["unsure", "not a choice"])
+def test_unclear_delete_asks_by_name_then_accepts_yeah(homework_rows, decisions, choice):
+    decisions.extend([choice, "approve"])
+    out = remove("Get rid of that one maybe")
+    assert out["status"] == "approval_required" and not homework_rows
+    assert out["read_back"] == 'Delete the MATH 2810 assignment "76"?'
+    settle("Yeah")
+    assert len(homework_rows) == 1
+
+
+def test_delete_without_user_words_or_label_always_asks(homework_rows, decisions, monkeypatch):
+    assert remove(None)["status"] == "approval_required"
+
+    async def missing(args):
+        raise RuntimeError("offline")
+
+    monkeypatch.setitem(tools.DESCRIBE, "delete_homework", missing)
+    assert remove("Delete it", 77)["status"] == "approval_required"
+    assert not homework_rows
+
+
+def test_only_low_risk_deletes_can_skip_the_question():
+    from app import registry
+
+    assert {c.name for c in registry.load().values() if c.ask == "unclear"} == {
+        "delete_homework",
+        "guitar_delete_song",
+        "guitar_delete_playlist",
+    } == set(tools.DESCRIBE)
+
+
+def test_reply_context_stops_at_the_reply(monkeypatch):
+    from app import migrations, threads
+
+    migrations.apply()
+    from app import devices
+
+    phone = devices.enroll("phone", ["*"])[0]
+    turns = [
+        dict(role="user", text="Yeah, delete that", ts=10),
+        dict(role="assistant", text="Permanently delete that test?", ts=12),
+        dict(role="user", text="Yeah", ts=14),
+        dict(role="assistant", text="Confirmed.", ts=15),
+    ]
+    monkeypatch.setattr(threads, "tail", lambda *a, **k: turns)
+    seen = approvals._conversation(phone.id, "s1", "Yeah", 0)
+    assert [t["text"] for t in seen] == ["Yeah, delete that", "Permanently delete that test?"]
+    # The reply may not be saved yet. Keep the question it answers.
+    del turns[2:]
+    assert approvals._conversation(phone.id, "s1", "Yeah", 0)[-1]["role"] == "assistant"

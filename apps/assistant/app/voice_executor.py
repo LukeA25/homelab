@@ -415,8 +415,28 @@ async def reason(work, device, prompt, items, tools, client):
                 else ("succeeded", "Request canceled.")
             )
         if out.get("status") == "approval_required":
-            return "proposal", out["read_back"] + " Please confirm before I proceed."
+            ask = out["read_back"]
+            return "proposal", ask if ask.endswith("?") else ask.rstrip(".") + ". Should I go ahead?"
         result = out.get("result")
+        if item.name == "control_voice_work" and not out["ok"]:
+            # The earlier request already ran. Apply the correction to its result.
+            current = await voice_work.settled(device, work["session"], args.get("id"))
+            items.extend(response.output)
+            items.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": item.call_id,
+                    "output": json.dumps(
+                        {
+                            "ok": False,
+                            "error": "That request already started. Use the app's own edit, "
+                            "cancel or delete tool to apply the correction now.",
+                            "request": current,
+                        }
+                    ),
+                }
+            )
+            continue
         if out.get("status") == "pending":
             return "submitted", "The request was submitted. Its result is pending."
         if isinstance(result, dict) and result.get("status") == "partial":

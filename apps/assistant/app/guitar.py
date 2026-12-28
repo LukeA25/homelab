@@ -10,6 +10,18 @@ def compact(row):
             if key in row}
 
 
+def describe(resource):
+    async def label(args):
+        async with httpx.AsyncClient(timeout=8) as client:
+            result = await client.get(BASE + resource)
+            result.raise_for_status()
+        row = next(r for r in result.json() if str(r["id"]) == str(args["id"]))
+        if resource == "playlists":
+            return f'the guitar playlist "{row["name"]}"'
+        return f'the guitar song "{row["title"]}" by {row.get("artist") or "unknown artist"}'
+    return label
+
+
 def library(resource, method):
     async def handler(args, ctx):
         url = BASE + resource
