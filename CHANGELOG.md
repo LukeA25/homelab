@@ -4,6 +4,7 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 6.1.1
 
+- Allow GPT-Live to acknowledge a delegated command briefly while background execution proceeds. When the result is already ready, go straight to the outcome.
 - Share short-lived app references across voice and text within a device thread. Infer routine details using current app state, corrections and learned preferences. Keep the selected phone on client delegation.
 - Resolve Homework subjects, support another Gym set and partial Finance edits, match calendar title words, and streamline lighting follow-ups. Deploy Finance before the paired gateway and engine. Schema stays at 6.
 
