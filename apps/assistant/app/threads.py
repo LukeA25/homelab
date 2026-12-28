@@ -94,7 +94,7 @@ def next_update(device, key):
     if devices.get_active(device.id) != device:
         return None
     with jobs.transaction(False) as db:
-        rows = db.execute("""SELECT id,revision,title,status,scope FROM jobs WHERE device=? AND session=?
+        rows = db.execute("""SELECT id,revision,title,status,scope,kind FROM jobs WHERE device=? AND session=?
             AND kind NOT IN ('memory','voice_work') AND status IN ('succeeded','failed','canceled') AND updated>?
             ORDER BY updated DESC LIMIT 10""", (device.id, key, time.time()-900)).fetchall()
     if rows:
@@ -102,5 +102,11 @@ def next_update(device, key):
             for r in rows:
                 if device.allows(r["scope"]) and db.execute(
                         "INSERT OR IGNORE INTO thread_updates VALUES(?,?,?)", (key,r["id"],r["revision"])).rowcount:
+                    if r["kind"] == "visual":
+                        if r["status"] == "succeeded":
+                            return f"{r['title']} is finished and on screen. Say so in a few words, no description."
+                        if r["status"] == "canceled":
+                            continue
+                        return f"{r['title']} could not be drawn. Say so briefly. The last good version is unchanged."
                     return f"Brief job update. {r['title']} — {r['status']}. This is status only."
     return None

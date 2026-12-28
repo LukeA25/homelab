@@ -402,10 +402,117 @@ capabilities:
     parameters:
       type: object
       properties:
-        key: {type: string, enum: [timezone, event_poll_seconds, planner_retry_minutes, planner_timeout_seconds, focus_freshness_hours, reminder_expiry_minutes, homework_check_times, daily_planner_time, planning_window_start, weekly_review_day, weekly_review_time, voice]}
+        key: {type: string, enum: [timezone, event_poll_seconds, planner_retry_minutes, planner_timeout_seconds, focus_freshness_hours, reminder_expiry_minutes, homework_check_times, daily_planner_time, planning_window_start, weekly_review_day, weekly_review_time, voice, morning_checkin, morning_checkin_time, weekly_checkin, weekly_checkin_day, weekly_checkin_time, evening_checkin, evening_checkin_time, adaptive_checkin, checkin_expiry_minutes, checkin_followup_minutes, checkin_followup_limit]}
         value: {type: string, minLength: 1, maxLength: 80}
         reason: {type: string, maxLength: 300, description: The user's instruction, briefly.}
       required: [key, value, reason]
+      additionalProperties: false
+
+  - name: create_visual
+    app: visuals
+    scope: nova.visuals
+    policy: automatic
+    effect: write
+    summary: Draw a chart, diagram, timeline, table or custom illustration on the user's screen in the background.
+    description: >-
+      Use when the user asks to draw, show, diagram, chart or visualize something, or accepts an offer to.
+      Describe the purpose, what must appear, how parts relate and any layout wishes from the conversation in
+      request. Put exact numbers and facts in facts, and never invent data. For NOVA's own architecture use source
+      nova_architecture. For the user's schedule, goals or week use source my_week. It appears on screen by itself,
+      so say it is being drawn and continue the conversation. Do not describe the finished picture.
+    parameters:
+      type: object
+      properties:
+        request: {type: string, minLength: 3, maxLength: 2000}
+        facts: {type: string, maxLength: 8000}
+        source: {type: string, enum: [nova_architecture, my_week]}
+      required: [request]
+      additionalProperties: false
+
+  - name: revise_visual
+    app: visuals
+    scope: nova.visuals
+    policy: automatic
+    effect: write
+    summary: Change part of a visual while keeping everything else the same.
+    description: >-
+      Use for a requested change such as moving, renaming, recoloring, adding, removing or correcting a part.
+      Get the ID, current revision and part names from list_visuals. "It" means the most recent visual unless
+      the user names another. Pass the change in the user's terms, naming the exact part.
+    parameters:
+      type: object
+      properties:
+        id: {type: string, minLength: 5, maxLength: 64}
+        revision: {type: integer, minimum: 1}
+        change: {type: string, minLength: 2, maxLength: 2000}
+      required: [id, revision, change]
+      additionalProperties: false
+
+  - name: list_visuals
+    app: visuals
+    scope: nova.visuals
+    policy: automatic
+    effect: read
+    summary: Recent visuals with their parts, and any still being drawn.
+    description: Find a visual to change or cancel, or check whether one is finished.
+    parameters: {type: object, properties: {}, additionalProperties: false}
+
+  - name: cancel_visual
+    app: visuals
+    scope: nova.visuals
+    policy: automatic
+    effect: write
+    summary: Stop drawing a visual that is still in progress.
+    description: Use only when the user asks to stop. Finished versions stay. Get the ID from list_visuals.
+    parameters:
+      type: object
+      properties:
+        id: {type: string, minLength: 5, maxLength: 64}
+      required: [id]
+      additionalProperties: false
+
+  - name: review_day
+    app: nova
+    scope: planning.read
+    policy: automatic
+    effect: read
+    summary: Review a day from calendar, activity, goal and homework records, with gaps marked unknown.
+    description: >-
+      Use for "what did I do today" and similar questions, or to check how a day compares with its plan.
+      Calendar entries are plans. Activities are recorded actions. Say which source supports each
+      statement and name what is unknown. Omit day for today.
+    parameters:
+      type: object
+      properties:
+        day: {type: string, maxLength: 10, description: ISO date}
+      additionalProperties: false
+
+  - name: inspect_checkins
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: read
+    summary: Check-in settings, the next checks and recent decisions with reasons.
+    description: >-
+      Use when the user asks about morning, evening, weekly or adaptive check-ins, or why NOVA did or
+      did not reach out. Change them with update_setting. on sends invitations, preview only records
+      what would have been sent, off stops. Move one occurrence by ID with change_schedule.
+    parameters: {type: object, properties: {}, additionalProperties: false}
+
+  - name: practice_checkin
+    app: nova
+    scope: nova.automations
+    policy: automatic
+    effect: read
+    summary: Run a check-in now as practice, without sending or saving anything.
+    description: >-
+      Use when the user wants to try or preview a check-in. Report whether NOVA would stay quiet, wait
+      or invite, the wording and the reason. Say it was practice.
+    parameters:
+      type: object
+      properties:
+        kind: {type: string, enum: [morning, weekly, evening]}
+      required: [kind]
       additionalProperties: false
 
   - name: list_reminders

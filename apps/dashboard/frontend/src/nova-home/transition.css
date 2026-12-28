@@ -281,3 +281,39 @@ body.nova-home-page {
 #nova-jobs .action-card { overflow-wrap: anywhere; padding: .7rem 0; }
 #nova-jobs .action-card p { margin: .25rem 0; white-space: pre-wrap; }
 #nova-jobs .action-card button { min-height: 44px; margin: .4rem .65rem 0 0; }
+
+/* A visual shares the screen with voice and text. It never takes over the page. */
+.visual-sheet {
+  position: fixed; z-index: 20; inset: auto 0 0; margin-inline: auto; width: min(100%, 42rem); height: 54dvh;
+  display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere;
+  padding: 12px max(14px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 10px) max(14px, env(safe-area-inset-left));
+  background: #11271e; color: var(--ink); border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0;
+}
+.visual-sheet[data-tall] { height: calc(94dvh - env(safe-area-inset-top)); }
+.conversation .visual-sheet { flex: none; }
+.visual-sheet header, .visual-sheet form, .visual-sheet nav { display: flex; align-items: center; gap: 8px; }
+.visual-sheet header strong { flex: 1; min-width: 0; }
+.visual-sheet nav { justify-content: space-between; margin: 10px 0; color: var(--muted); }
+.visual-sheet button {
+  background: #183c2d; border: 1px solid var(--line); border-radius: 12px; color: var(--mint); min-height: 44px; padding: 6px 12px;
+}
+.visual-sheet button:disabled { opacity: .5; }
+.visual-sheet input:not([type]) {
+  flex: 1; min-width: 0; min-height: 44px; font-size: 16px; color: var(--ink); background: #102219; border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px;
+}
+.visual-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.visual-state { color: var(--amber); font-size: 14px; }
+.visual-state:empty { display: none; }
+.visual-sheet [role=alert] { color: var(--amber); margin: 0; }
+.visual-changes { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+.visual-sheet .visual-item { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 10px 12px; }
+.visual-item small { display: block; color: var(--muted); }
+.conversation .viz p { padding: 0; margin: 0; }
+.conversation .viz .viz-block { flex: none; }
+.checkins fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+.checkins legend { padding: 0; margin-bottom: 4px; }
+.checkins fieldset :is(select, input) { min-height: 44px; }
+.checkins h4 { margin: 16px 0 4px; }
+.checkins ul { margin: 0; padding: 0 10px 0 28px; }
+@media (orientation: landscape) and (max-height: 500px) { .visual-sheet { height: 88dvh; } }

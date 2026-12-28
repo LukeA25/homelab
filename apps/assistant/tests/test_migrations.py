@@ -157,11 +157,12 @@ def test_migrated_memory_rolls_back_on_failed_rewrite(monkeypatch):
     assert sessions.get(session)["memory_status"] == "pending"
 
 
-def test_upgrade_phase_one_without_reimport():
+def test_upgrade_phase_one_without_reimport(before_schema7):
     from app import automations
     from types import SimpleNamespace
     migrations.apply()
     key = automations.change_rule(dict(action="add", instruction="Preserve"), SimpleNamespace(user_text="test"))["id"]
+    before_schema7()
     with store.connect("events.db") as db:
         remove_planning_schema(db)
         db.execute("DROP TABLE push_primary")
@@ -191,8 +192,9 @@ def remove_planning_schema(db):
     db.execute("DELETE FROM schema_migrations WHERE version=4")
 
 
-def test_resume_planning_upgrade(monkeypatch):
+def test_resume_planning_upgrade(monkeypatch, before_schema7):
     migrations.apply()
+    before_schema7()
     with store.connect("events.db") as db:
         remove_planning_schema(db)
     migrations.marker().write_text('{"version":3,"state":"active"}')
@@ -207,3 +209,35 @@ def test_resume_planning_upgrade(monkeypatch):
     migrations.apply()
     migrations.apply()
     migrations.verify()
+
+
+def test_v6_to_v7_resumes_and_keeps_records(monkeypatch, before_schema7):
+    from app import automations, sessions
+    migrations.apply()
+    session = sessions.create("text", "phone")
+    sessions.add_turn(session, "user", "keep this")
+    with automations.connection() as db:
+        db.execute("INSERT INTO automation_plans VALUES('2026-12-28','Gym at five',1)")
+    before_schema7()
+    migrations.marker().write_text('{"version":6,"state":"active"}')
+    with pytest.raises(RuntimeError):
+        migrations.startup()
+    original = migrations.upgrade_passes
+
+    def interrupt(db, name):
+        original(db, name)
+        if name == "conversations.db":
+            raise InterruptedError
+
+    monkeypatch.setattr(migrations, "upgrade_passes", interrupt)
+    with pytest.raises(InterruptedError):
+        migrations.apply()
+    with pytest.raises(RuntimeError):
+        migrations.startup()
+    monkeypatch.setattr(migrations, "upgrade_passes", original)
+    migrations.apply()
+    migrations.apply()
+    migrations.verify()
+    assert sessions.turns(session)[0]["text"] == "keep this"
+    with automations.connection() as db:
+        assert db.execute("SELECT instruction FROM automation_plans").fetchone()[0] == "Gym at five"

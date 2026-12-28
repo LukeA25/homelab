@@ -36,7 +36,7 @@ The protection is about **runtime impact**, not about which files you touch. You
 | Host networking | host | `tailscaled` restart or config change, Tailscale serve/funnel changes, Docker daemon restart, firewall changes | — |
 `agent-worker` (the Cursor coding agent) is not on the voice path, but it is the remote repair channel: it is **manual-only** and must never be rebuilt or restarted from inside itself. If it is down, use the host recovery path below.
 
-`nova-engine` (post-session memory pass, idle-conversation cleanup) is not on the voice path: if it stops, voice keeps working and finished conversations queue until it returns. It shares source with the gateway. Only Compose changes using the running image are routine for the engine. Hold shared builds for an approved paired release. The engine maintains the user model, evidence, planner and delivery queue. It never edits persona, profile, settings or devices.
+`nova-engine` (post-session memory pass, idle-conversation cleanup) is not on the voice path: if it stops, voice keeps working and finished conversations queue until it returns. It shares source with the gateway. Only Compose changes using the running image are routine for the engine. Hold shared builds for an approved paired release. The engine maintains the user model, evidence, planner, check-in decisions, visuals and delivery queue. It never edits persona, profile, settings or devices.
 
 Services Nova calls as tools (Home Assistant, `homework-app`, `finance-app`) are not on the voice path: if they stop, a tool fails but voice keeps working. Notify is protected for Phase 4 delivery.
 
@@ -72,6 +72,7 @@ Inside `agent-worker` there is no Docker access. Use `homelab-ops` (`stacks`, `p
 Nova's capabilities are declared in [`apps/assistant/app/capabilities.yaml`](apps/assistant/app/capabilities.yaml): description, JSON schema, required device scope, policy (`automatic`, `approval`, `forbidden`), effect (`read`, `write`) and the read-back text for approvals. The handler lives in `HANDLERS` in `apps/assistant/app/tools.py`. The model's tool list and the bootstrap capability summary are generated from the YAML.
 
 - When you add, change, or remove an app endpoint that Nova uses (homework, finance, dashboard, Home Assistant routes), update the adapter, the YAML entry and the handler in the same change.
+- NOVA draws its own architecture from the reviewed [`topology.yaml`](apps/assistant/app/topology.yaml). Update it when services or their connections change.
 - Run `pytest` in `apps/assistant`; `tests/test_registry.py` fails if the YAML and handlers drift.
 - User-requested, recoverable changes to selected personal event calendars (including cancellations and series changes) run directly. Ask before scheduling over a conflict. Permanent deletions keep `policy: approval`. Homework and guitar deletions and forgetting a memory use `ask: unclear`: the gateway runs them when the user's own words clearly request the exact item and asks once otherwise. Every other approval capability always asks once and accepts any natural yes.
 - Writes that are destructive, security-sensitive, coding-agent change requests, finance categorization rules or budget structure changes use `policy: approval` (see `NOVA_MASTER_DESIGN.md` §7.2).

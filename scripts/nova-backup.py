@@ -59,7 +59,7 @@ def snapshot(source, target, *, databases_only=False):
         shutil.copytree(source / name, target / name, ignore=shutil.ignore_patterns("*.lock"))
     marker = source / "nova-release.json"
     if marker.exists():
-        if json.loads(marker.read_text()) not in [{"state": "active", "version": v} for v in (1, 2, 3, 4, 5, 6)]:
+        if json.loads(marker.read_text()) not in [{"state": "active", "version": v} for v in (1, 2, 3, 4, 5, 6, 7)]:
             raise ValueError("Incomplete or unsupported cutover")
         shutil.copyfile(marker, target / marker.name)
     if (source / "calendar/direct.json").is_file():
@@ -85,6 +85,10 @@ def rehearse(saved, restored):
             version = json.loads((saved / "nova-release.json").read_text())["version"]
             if version >= 2 and name == "events.db":
                 required += ("push_primary", "reminder_cards")
+            if version >= 7 and name == "events.db":
+                required += ("pass_decisions",)
+            if version >= 7 and name == "conversations.db":
+                required += ("artifacts", "artifact_revisions", "artifact_requests")
             if version >= 6 and name == "nova.db":
                 required += ("voice_work", "voice_steps")
             if version >= 5 and name == "nova.db":

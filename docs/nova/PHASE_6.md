@@ -6,12 +6,12 @@ Phase 5 was accepted with the recorded device deferrals. Luke authorized 6.1 imp
 
 | Milestone | Scope | Status |
 |---|---|---|
-| 6.1 | Run voice and backend work concurrently, with automatic result delivery | Deployed to the primary iPhone. Conversational inference and acknowledgment timing accepted. The remaining phone and recovery checks are listed in 6.1d. |
-| 6.2 | Build scoped planning context and an isolated simulation harness | Planned after the 6.1 gate |
-| 6.3 | Add personalized proactive reasoning passes and check-ins | Planned after 6.2 |
-| 6.4 | Generate and revise shared visuals by voice and text | Planned after 6.1 and 6.2 |
-| 6.5 | Add interactive visuals with isolated rendering | Planned after 6.4 |
-| 6.6 | Verify the release and recovery path and review readiness for Phase 7 | Planned after the earlier milestones |
+| 6.1 | Run voice and backend work concurrently, with automatic result delivery | Accepted December 28. Luke waived the remaining phone, recovery and latency checks in 6.1d. |
+| 6.2 | Build scoped planning context and an isolated simulation harness | Implemented. See [as built](#as-built) and the ledger. |
+| 6.3 | Add personalized proactive reasoning passes and check-ins | Implemented with every pass in preview. Turning a pass on needs Luke. |
+| 6.4 | Generate and revise shared visuals by voice and text | Implemented. Device acceptance pending. |
+| 6.5 | Add interactive visuals with isolated rendering | Implemented with an isolation proof on each device. Device acceptance pending. |
+| 6.6 | Verify the release and recovery path and review readiness for Phase 7 | In progress. Stop for review before Phase 7. |
 
 Luke found the acknowledgment timing good and some short phrases forced. If speech is tuned later, let the phrasing fit the request without a fixed word or line limit. After the NOVA V2 plan, Luke may evaluate a voice pipeline with separate speech recognition, language model and text-to-speech components.
 
@@ -124,6 +124,20 @@ For phone acceptance, create an assignment by subject, say “remind me about it
 3. Retain previous images and routing configuration. Announce interruptions, quiesce writers for migration, deploy matching gateway and engine with engine held, verify readiness and protocol, then release and verify Home. Start with one authorized device. Observe queue age, inference costs, duplicate effects, delivery gaps and reminder delay under concurrent load.
 4. On regression disable affected intake, drain or reconcile accepted work, preserve pending approvals and uncertain outcomes, and return new calls to Responses mode. For incompatible schema rollback stop writers, retain failed state, restore matched checkpoint, images and routes, reconcile post-checkpoint external effects and verify health before resuming. Avoid replay of already submitted pushes and actions.
 5. Record source, issue/milestone, automated and provider evidence, deployed revision, latency report and Luke’s device acceptance separately in the ledger. Exit requires genuine concurrent voice and automatic delivery, safe corrections and recovery, useful optional invitations, evidence-based planning without unsupported location claims, accepted custom visuals and stable queue/data contracts. Stop for review before Phase 7.
+
+## As built
+
+**Check-ins** — `evidence.py` gathers scoped facts, marks unknowns and flags what changed. `passes.py` asks Luna for `quiet`, `invite` or `later`, validates the answer against the evidence and stores it once per occurrence in `pass_decisions`. Modes are `off`, `preview` and `on`. A held invitation is checked again when Focus ends. The weekly pass sends a stock invitation if the model is unavailable. Try a pass without saving anything with `practice_checkin` or Home → Schedule → Try now.
+
+**Visuals** — `artifacts.py` stores requests, builds in the engine and publishes immutable revisions. `visual_spec.py` holds the block types, limits, markup allowlist and named edits. Charts may only use supplied numbers unless marked illustrative. The shared renderer in `apps/dashboard/frontend/src/visuals/` has no Home dependencies. Reads check the owning device and the scopes of the source.
+
+**Isolation** — Static custom markup renders in a frame with scripts disabled. Interactive programs return drawing operations from a worker with no network, storage or page access. The frame first proves on the device that its origin is opaque, network requests fail and a runaway loop can be stopped. Any failure shows the text description.
+
+**Forgetting** — Following Luke's decision, forgetting changes saved long-term memory only. Visuals stay, like transcripts.
+
+**Checks** — `scripts/nova-simulate.py` and `scripts/nova-visual-samples.py` use the real model in a temporary store. `test_visuals.mjs` and `test_home_visuals.mjs` in the dashboard frontend run hostile content and the Home flow in Chromium and WebKit.
+
+**Turning things off** — Set a pass to `off`, or set `NOVA_VISUALS=0` or `NOVA_INTERACTIVE_VISUALS=0` in both stacks and recreate the pair.
 
 ## Decisions for review
 

@@ -107,11 +107,13 @@ export function WorkStatus() {
       if (stopped) return;
       setJobs(snapshot.jobs);
       setMessage("");
+      window.dispatchEvent(new Event("nova-jobs"));
       stream = new EventSource(url + "/stream?cursor=" + snapshot.cursor);
       stream.onerror = retry;
       stream.addEventListener("reset", refresh);
       stream.addEventListener("job", event => {
         const next: Job = JSON.parse((event as MessageEvent).data);
+        window.dispatchEvent(new CustomEvent("nova-job", { detail: next }));
         if (done(next)) announce(next.title + " · " + labels[next.status]);
         setJobs(old => old.some(j => j.id === next.id && j.revision >= next.revision)
           ? old : [next, ...old.filter(j => j.id !== next.id)]);

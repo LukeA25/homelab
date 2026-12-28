@@ -342,6 +342,8 @@ async def main() -> None:
                 log.exception("event execution failed")
             await asyncio.sleep(2)
 
+    from . import artifacts
+    visual_task = asyncio.create_task(artifacts.supervisor()) if migrations.active() else None
     reasoning_task = asyncio.create_task(reasoning_loop())
     event_task = asyncio.create_task(event_loop())
     planner_task = asyncio.create_task(plan_loop())
@@ -369,6 +371,9 @@ async def main() -> None:
         if heartbeat:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
+        if visual_task:
+            visual_task.cancel()
+            await asyncio.gather(visual_task, return_exceptions=True)
         for task in (calendar_task, planner_task,event_task,reasoning_task):
             task.cancel()
         await asyncio.gather(calendar_task, planner_task,event_task,reasoning_task, return_exceptions=True)

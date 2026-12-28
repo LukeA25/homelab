@@ -357,8 +357,10 @@ def test_undo_api_is_owned_and_idempotent(phone):
             assert client.post(url, headers=headers).json()["ok"]
 
 
-def test_v4_to_v5_resume(phone, monkeypatch):
+def test_v4_to_v5_resume(phone, monkeypatch, before_schema7):
     from app import store
+
+    before_schema7()
 
     for name, tables in {
         "events.db": ["calendar_batches", "calendar_parts", "action_history"],

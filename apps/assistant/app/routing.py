@@ -12,7 +12,9 @@ def models():
     cfg = settings()
     return {"voice": cfg["live_model"], "delegate": cfg["live_backend_model"],
             "text": os.getenv("NOVA_TEXT_MODEL") or cfg["background_model"],
-            "memory": cfg["background_model"], "strong": os.getenv("NOVA_STRONG_MODEL", "gpt-6.2-sol")}
+            "memory": cfg["background_model"],
+            "planning": os.getenv("NOVA_PLANNING_MODEL") or cfg["live_backend_model"],
+            "visual": os.getenv("NOVA_VISUAL_MODEL") or cfg["background_model"], "strong": os.getenv("NOVA_STRONG_MODEL", "gpt-6.2-sol")}
 
 
 def allowance():

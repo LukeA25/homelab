@@ -23,7 +23,7 @@ from .monitoring import router as monitoring_router
 from .notifications import router as notification_router
 from .planning import router as planning_router
 from .auth import issue_ws_ticket, require, require_ws
-from . import chat, agenda, wake
+from . import chat, agenda, visual_routes, wake
 from .config import DEFAULT_LEGACY_TOKEN, settings
 from .devices import Device
 from .tools import CallContext
@@ -39,6 +39,7 @@ app.include_router(v2.router)
 app.include_router(monitoring_router)
 app.include_router(notification_router)
 app.include_router(planning_router)
+app.include_router(visual_routes.router)
 
 
 @app.exception_handler(StarletteHTTPException)

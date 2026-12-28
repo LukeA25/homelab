@@ -184,7 +184,8 @@ def retire_locked():
 def weekly_review(now, config):
     due = datetime.combine(now.date(), time.fromisoformat(config["weekly_review_time"]), now.tzinfo)
     key = f"review-{now.date().isoformat()}"
-    enabled = now.strftime("%A").lower() == config["weekly_review_day"]
+    # The flexible weekly check-in replaces this fixed one once it is on.
+    enabled = now.strftime("%A").lower() == config["weekly_review_day"] and config["weekly_checkin"] != "on"
     timely = due.timestamp() + config["reminder_expiry_minutes"] * 60 > now.timestamp()
     if not enabled and config["weekly_review_day"] == "off" and not store.path("events.db").exists():
         return

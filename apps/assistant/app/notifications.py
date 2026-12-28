@@ -271,8 +271,11 @@ async def release(check_homework, zone):
                                   (row["event"],)).fetchone()
             if reminder is None or reminder["due"]>now:
                 return
-            from . import schedule, event_runs
+            from . import schedule, event_runs, passes
             schedule.schema(db)
+            if passes.recheck(db, row["event"], now):
+                db.commit()
+                return
             details = db.execute("SELECT * FROM event_details WHERE id=?",(row["event"],)).fetchone()
             if details and details["interaction"]:
                 if not event_runs.eligible(db,details,now):

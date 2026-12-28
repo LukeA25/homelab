@@ -1,0 +1,57 @@
+.viz { --viz-surface: #13281f; --viz-ink: #e7f4ec; --viz-muted: #a3b9ad; --viz-line: #2f4d40; --viz-1: #338ced; --viz-2: #e76624;
+  --viz-3: #00a888; --viz-4: #d28e05; --viz-5: #e24d8b; --viz-6: #0aac23; color: var(--viz-ink); display: grid; gap: 14px; min-width: 0; }
+.viz, .viz * { box-sizing: border-box; }
+.viz-block { background: var(--viz-surface); border: 1px solid var(--viz-line); border-radius: 14px; padding: 12px; min-width: 0; overflow: visible !important; }
+.viz h4 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.viz p, .viz figure { margin: 0; padding: 0; }
+.viz .viz-text { white-space: pre-wrap; }
+.viz svg { display: block; width: 100%; height: auto; }
+.viz svg text { font-family: system-ui, sans-serif; }
+.viz-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.viz-scroll > svg { margin-inline: auto; }
+.viz details { margin-top: 6px; font-size: 14px; }
+.viz summary { color: var(--viz-muted); min-height: 44px; padding: 11px 0; cursor: pointer; }
+.viz ul { margin: 0 0 8px; padding-left: 18px; }
+.viz table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.viz th, .viz td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--viz-line); }
+.viz th { color: var(--viz-muted); font-weight: 500; }
+.viz-node { cursor: pointer; --tone: #9ce9ac; }
+.viz-node[data-tone=amber] { --tone: #ffc071; }
+.viz-node[data-tone=blue] { --tone: #7fb8f5; }
+.viz-node[data-tone=violet] { --tone: #b9acf7; }
+.viz-node[data-tone=coral] { --tone: #f59a8b; }
+.viz-node[data-tone=muted] { --tone: #a3b9ad; }
+.viz-node > :is(rect, ellipse, path) { fill: color-mix(in srgb, var(--tone) 13%, var(--viz-surface)); stroke: var(--tone); stroke-width: 1.4; }
+.viz-node > svg { width: 16px; height: 16px; color: var(--tone); }
+.viz-node text { fill: var(--viz-ink); font-size: 14px; text-anchor: middle; }
+.viz-node:focus { outline: none; }
+.viz-node:is(:focus-visible, [aria-pressed=true]) > :is(rect, ellipse, path) { stroke-width: 3; }
+.viz-link { fill: none; stroke: #86a797; stroke-width: 1.5; }
+.viz-arrow { fill: #86a797; }
+.viz-link-label { fill: #c3d6cb; font-size: 12px; text-anchor: middle; paint-order: stroke; stroke: var(--viz-surface); stroke-width: 5px; stroke-linejoin: round; }
+.viz [data-dim] { opacity: .28; }
+.viz-group rect { fill: #ffffff08; stroke: #46685a; }
+.viz-group text { fill: var(--viz-muted); font-size: 12px; }
+.viz-detail:not(:empty) { border-top: 1px solid var(--viz-line); margin-top: 8px; padding-top: 10px; }
+.viz-detail p { margin: 4px 0 8px; }
+.viz-meta, .viz-legend, .viz-readout { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--viz-muted); }
+.viz-meta { justify-content: space-between; margin-bottom: 4px; }
+.viz-tag { border: 1px solid var(--viz-line); border-radius: 8px; padding: 0 7px; }
+.viz .viz-legend { list-style: none; padding: 0; margin: 4px 0; color: var(--viz-ink); }
+.viz-legend i, .viz-readout i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.viz-readout { min-height: 22px; justify-content: center; color: var(--viz-ink); }
+.viz-grid path { stroke: #2a463a; }
+.viz-grid text, .viz-axis { fill: var(--viz-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.viz-value { fill: var(--viz-ink); font-size: 13px; font-weight: 600; }
+.viz-cross { stroke: var(--viz-muted); }
+.viz-hit { fill: transparent; }
+.viz-hit:focus { outline: none; }
+.viz-hit:focus-visible { stroke: #ffc071; stroke-width: 2; }
+.viz-chart figcaption { font-size: 13px; color: var(--viz-muted); margin-top: 6px; }
+.viz-frame { display: block; width: 100%; border: 0; border-radius: 10px; background: var(--viz-surface); }
+.viz-fallback p { margin-bottom: 10px; }
+.viz .viz-timeline { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 2px solid var(--viz-line); }
+.viz-timeline li { position: relative; padding-bottom: 14px; }
+.viz-timeline li::before { content: ""; position: absolute; left: -22px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: #9ce9ac; }
+.viz-timeline time { display: block; font-size: 13px; color: var(--viz-muted); }
+@media (forced-colors: active) { .viz-node > :is(rect, ellipse, path) { stroke: CanvasText; } }

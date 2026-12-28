@@ -176,7 +176,11 @@ async def decide(device, key, body, token, operation):
             updated = voice_work.revise(db, device, key, body.revision,
                                         body.instruction if operation=="amend" else None)
         result = ActionResult(status="success" if updated else "conflict",request_id=rid,job_id=updated or key)
-    elif operation=="amend" or row["kind"]=="voice_work":
+    elif row["kind"] == "visual" and operation == "cancel":
+        with jobs.transaction() as db:
+            stopped = jobs.change(db, key, "canceled", revision=body.revision, reason="Canceled")
+        result = ActionResult(status="success" if stopped else "conflict", request_id=rid, job_id=key)
+    elif operation=="amend" or row["kind"] in ("voice_work", "visual"):
         result = ActionResult(status="conflict",request_id=rid,job_id=key)
     else:
         answer = body.decision if isinstance(body, Resolution) else "no"
@@ -215,6 +219,49 @@ def schedule_view(device=Depends(principal)):
     with automations.connection(transaction=True) as db:
         notifications.schema(db)
         return schedule.inspect(db,device.id)
+
+
+class CheckinSetting(Contract):
+    key: str = Field(max_length=40)
+    value: str = Field(min_length=1, max_length=20)
+
+
+def checkin_access(device=Depends(principal)):
+    if not device.allows("nova.automations") or not device.allows("app.home"):
+        raise HTTPException(403, "Check-in access required")
+    return device
+
+
+@router.get("/checkins")
+def checkins(device=Depends(checkin_access)):
+    from . import passes
+    return passes.overview()
+
+
+@router.post("/checkins")
+async def change_checkin(body: CheckinSetting, device=Depends(checkin_access)):
+    from . import passes
+    if body.key not in passes.KEYS:
+        raise HTTPException(422, "Unknown check-in setting")
+    ctx = CallContext(device, None, reqctx.request_id.get())
+    outcome = await dispatch.call("update_setting", {"key": body.key, "value": body.value,
+                                                     "reason": "Changed in Home"}, ctx)
+    if not outcome["ok"]:
+        raise HTTPException(422, "That value was not accepted")
+    return passes.overview()
+
+
+class Practice(Contract):
+    kind: Literal["morning", "weekly", "evening"]
+
+
+@router.post("/checkins/practice")
+async def practice_checkin(body: Practice, device=Depends(checkin_access)):
+    outcome = await dispatch.call("practice_checkin", {"kind": body.kind},
+                                  CallContext(device, None, reqctx.request_id.get()))
+    if not outcome["ok"]:
+        raise HTTPException(503, "Practice check-in unavailable. Try again.")
+    return outcome["result"]
 
 
 @router.get("/actions")

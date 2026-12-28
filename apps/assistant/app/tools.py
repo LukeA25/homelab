@@ -9,7 +9,7 @@ from typing import Any, Awaitable, Callable
 
 from . import schedule, jobs, migrations, approvals, automations, calendar_events, calendar_service, context_files, finance, gym, guitar, ha, homework, monitoring, planning, nova_config, observations, ops_client, sessions, worker_client
 from .devices import Device
-from . import availability, wake
+from . import artifacts, availability, evidence, passes, wake
 
 
 @dataclass
@@ -267,6 +267,13 @@ HANDLERS: dict[str, Handler] = {
     "change_wake": wake.change,
     "link_wake": wake.link,
     "find_free_time": availability.find,
+    "create_visual": artifacts.create_tool,
+    "revise_visual": artifacts.revise_tool,
+    "list_visuals": artifacts.list_tool,
+    "cancel_visual": artifacts.cancel_tool,
+    "review_day": evidence.review,
+    "inspect_checkins": passes.inspect,
+    "practice_checkin": passes.practice,
     "inspect_plan": _inspect_plan,
     "change_plan": _change_plan,
     "undo_action": _undo_action,

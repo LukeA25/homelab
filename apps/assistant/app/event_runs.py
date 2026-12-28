@@ -9,7 +9,7 @@ from typing import Literal
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from . import automations, calendar_events, devices, notifications, routing, schedule
+from . import automations, calendar_events, devices, notifications, passes, routing, schedule
 from .config import settings
 
 
@@ -155,6 +155,7 @@ def claim(now):
     with automations.connection(transaction=True) as db:
         notifications.schema(db)
         schedule.expand(db, now)
+        passes.expand(db, now)
         poll(db, now)
         for item in db.execute(
             """SELECT r.*,d.* FROM personal_reminders r JOIN event_details d USING(id)
@@ -175,14 +176,18 @@ def claim(now):
             return dict(item) | {"revision": version}
 
 
+def current(db, job, now):
+    return db.execute(
+        """SELECT r.*,d.* FROM personal_reminders r JOIN event_details d USING(id)
+        WHERE r.id=? AND r.status='scheduled' AND d.revision=? AND d.created=? AND d.lease>?
+        AND r.expires>?""",
+        (job["id"], job["revision"], job["created"], now, now),
+    ).fetchone()
+
+
 def finish(job, result, now):
     with automations.connection(transaction=True) as db:
-        row = db.execute(
-            """SELECT r.*,d.* FROM personal_reminders r JOIN event_details d USING(id)
-            WHERE r.id=? AND r.status='scheduled' AND d.revision=? AND d.created=? AND d.lease>?
-            AND r.expires>?""",
-            (job["id"], job["revision"], job["created"], now, now),
-        ).fetchone()
+        row = current(db, job, now)
         if not row or not eligible(db, row, now):
             return
         due = result.at.timestamp() if result and result.at else now
@@ -232,6 +237,10 @@ HANDLERS = {"reason": reason, "weekly": reason}
 async def tick(provider=None):
     job = claim(time.time())
     if not job:
+        await passes.watch.tick(time.time())
+        return
+    if job["handler"].startswith("pass:"):
+        await passes.run(job)
         return
     result = None
     try:

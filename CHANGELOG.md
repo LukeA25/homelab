@@ -2,6 +2,14 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phases 6.2–6.5
+
+- Schema 7 adds check-in decisions to events.db and visuals with their revisions to conversations.db. Stop the gateway and engine, take a checkpoint and migrate before starting the pair.
+- Add morning, evening, weekly and adaptive check-ins that reason over calendar, goals, tasks, homework and gym records. All start in `preview`, which records decisions without notifying. Change modes in Home under Schedule or with `update_setting`. `review_day` answers what happened today from evidence.
+- Add visuals drawn in the background by the engine. `create_visual`, `revise_visual`, `list_visuals` and `cancel_visual` use the new `nova.visuals` scope. Edits apply to named parts and keep every earlier version.
+- Run generated interactive programs only in a terminable worker inside an opaque-origin frame that proves its isolation on each device first. Turn off with `NOVA_INTERACTIVE_VISUALS=0`, or all visuals with `NOVA_VISUALS=0`, in both stacks.
+- Add exact Caddy routes for `/api/v2/checkins` and `/api/v2/artifacts`. Architecture visuals use the reviewed `apps/assistant/app/topology.yaml`.
+
 ## NOVA V2 Phase 6.1.1
 
 - Stop repeated confirmations. A casual "yeah" now approves even when NOVA paraphrased the question. Homework and guitar deletions run directly when the user's words clearly request the item, controlled by `ask: unclear` in the capability index. Finance, coding and protected operations still ask once.

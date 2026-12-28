@@ -215,6 +215,11 @@ https://nova.home.arpa {
 		reverse_proxy assistant:8000
 	}
 
+	@nova_visuals path_regexp nova_visuals ^/api/v2/(checkins(/practice)?|artifacts(/art_[a-f0-9]{32}(/revisions)?)?)$
+	handle @nova_visuals {
+		reverse_proxy assistant:8000
+	}
+
 	@nova_jobs path_regexp nova_jobs ^/api/v2/jobs(/stream|/[a-zA-Z0-9_-]+/(cancel|amend|result))?$
 	handle @nova_jobs {
 		reverse_proxy assistant:8000 {

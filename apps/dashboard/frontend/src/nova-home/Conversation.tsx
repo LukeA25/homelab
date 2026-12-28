@@ -1,4 +1,6 @@
+import { CheckIns } from "./CheckIns";
 import { Planner } from "./Planner";
+import { useVisuals, Visuals } from "./Visuals";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -49,6 +51,7 @@ export function Conversation() {
   const [strong, setStrong] = useState(false);
   const [generation, reload] = useState(0);
   const [retry, setRetry] = useState<{text:string;token:string;strong:boolean}>();
+  const visuals = useVisuals();
   const end = useRef<HTMLDivElement>(null);
   const epoch = useRef(0);
   const sentToken = useRef<string>();
@@ -172,8 +175,10 @@ export function Conversation() {
       <button onClick={() => open(true)}>New chat</button>
       <button onClick={() => {setMode("Memory"); search().catch(fail);}}>Memory</button>
       <button onClick={() => {setMode("Schedule"); setSchedule(undefined); api("schedule").then(setSchedule).catch(fail);}}>Schedule</button>
+      <button onClick={visuals.list}>Visuals</button>
       <button onClick={() => {setMode("Usage"); api("usage").then(setUsage).catch(fail);}}>Usage</button>
     </div>
+    {!mode && createPortal(<Visuals state={visuals} />, document.body)}
     {mode && createPortal(<dialog className="conversation" ref={node => {
       if (node && !node.open) node.showModal();
     }} onCancel={close}>
@@ -245,6 +250,8 @@ export function Conversation() {
         {schedule.outbox.map(n=><article key={n.event}>{schedule.events.find(e=>e.id===n.event)?.title || n.event} · {n.status}</article>)}
         {!schedule.outbox.length && <p>No recent notifications</p>}
         <h3>Check-ins</h3>
+        <CheckIns />
+        <h4>Conversations</h4>
         {schedule.interactions.map(i=><article key={i.id}>{i.topic} · {i.state}</article>)}
         {!schedule.interactions.length && <p>No recent check-ins</p>}
       </section>}
@@ -255,6 +262,7 @@ export function Conversation() {
         {usage.calls.map((c,i)=><article key={i}>{c.purpose} · {c.model} · {c.calls} calls
           <p>{c.input} input · {c.output} output tokens · ${c.usd.toFixed(4)} estimated · {c.unknown} unmetered</p></article>)}
       </section>}
+      <Visuals state={visuals} thread={mode === "Text" ? thread?.id : undefined} />
     </dialog>, document.body)}
   </>;
 }

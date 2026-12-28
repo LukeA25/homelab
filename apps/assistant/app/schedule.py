@@ -360,7 +360,10 @@ def modify(db, args, owner, now):
             return {"id": key, "status": "dismissed"}
         spec = {k: args.get(k, old[k]) for k in ("title", "body", "mode")}
         spec.update(
-            handler=args.get("handler", old["handler"] or "notify"),
+            # A tentative move of a check-in still reassesses with its full evidence.
+            handler=(old["handler"] if (old["handler"] or "").startswith("pass:")
+                     and args.get("handler", "reason") == "reason"
+                     else args.get("handler", old["handler"] or "notify")),
             follow_minutes=args.get("follow_minutes", old["follow_minutes"] or 0),
         )
         db.execute("DELETE FROM notifications WHERE event=? AND status='cancelled'", (key,))

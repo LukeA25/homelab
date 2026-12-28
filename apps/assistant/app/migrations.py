@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 import time
 
-from . import store, schema3, schema4, schema5, schema6
+from . import store, schema3, schema4, schema5, schema6, schema7
 
 MARKER = "nova-release.json"
-VERSION = 6
+VERSION = 7
 SCHEMA = {
     "nova.db": """
 CREATE TABLE IF NOT EXISTS approval_bindings(id TEXT PRIMARY KEY, digest TEXT NOT NULL);
@@ -96,6 +96,9 @@ def history(db, sql, *, before_planning=False, upgrading=False):
             expected.append((5, checksum(extra)))
     if sql == SCHEMA["nova.db"] and (not upgrading or any(v == 6 for v, _ in records)):
         expected.append((6, checksum(schema6.SQL)))
+    for name, extra in schema7.SQL.items():
+        if sql == SCHEMA[name] and (not upgrading or any(v == 7 for v, _ in records)):
+            expected.append((7, checksum(extra)))
     if records != expected:
         raise RuntimeError("Incompatible schema history")
     return True
@@ -109,7 +112,7 @@ def verify(full=True):
             if not history(db, sql):
                 raise RuntimeError("Migration missing")
             extra = {"events.db": PUSH_SQL + ";" + schema4.SQL, "conversations.db": schema3.SQL}
-            for statement in (sql + ";" + extra.get(name, "") + ";" + schema5.SQL.get(name, "") + ";" + (schema6.SQL if name == "nova.db" else "")).split(";"):
+            for statement in (sql + ";" + extra.get(name, "") + ";" + schema5.SQL.get(name, "") + ";" + (schema6.SQL if name == "nova.db" else "") + ";" + schema7.SQL.get(name, "")).split(";"):
                 if statement.strip().startswith("CREATE TABLE"):
                     table = statement.split("(")[0].split()[-1]
                     if not db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
@@ -175,6 +178,15 @@ def upgrade_voice(db):
     db.execute("INSERT INTO schema_migrations VALUES(6,?,?)", (checksum(schema6.SQL), time.time()))
 
 
+def upgrade_passes(db, name):
+    if name not in schema7.SQL or db.execute("SELECT 1 FROM schema_migrations WHERE version=7").fetchone():
+        return
+    for statement in schema7.SQL[name].split(";"):
+        if statement.strip():
+            db.execute(statement)
+    db.execute("INSERT INTO schema_migrations VALUES(7,?,?)", (checksum(schema7.SQL[name]), time.time()))
+
+
 def apply():
     from . import approvals, sessions, automations
     with store.file_lock(marker()):
@@ -204,7 +216,7 @@ def apply():
                     rows = [tuple(r) for r in db.execute("SELECT version,digest FROM schema_migrations ORDER BY version")]
                     pending = rows == [(1, checksum(SCHEMA["conversations.db"]))]
                     if not pending:
-                        history(db, SCHEMA["conversations.db"])
+                        history(db, SCHEMA["conversations.db"], upgrading=True)
                     store.atomic_write(marker(), json.dumps({"version": 3, "state": "upgrading"}))
                     if pending:
                         upgrade_threads(db)
@@ -239,6 +251,15 @@ def apply():
                     if not history(db, SCHEMA["nova.db"], upgrading=True):
                         raise RuntimeError("Missing schema")
                     upgrade_voice(db)
+                state = {"version": 6, "state": "active"}
+            if state in ({"version": 6, "state": "active"}, {"version": 7, "state": "upgrading"}):
+                store.atomic_write(marker(), json.dumps({"version": 7, "state": "upgrading"}))
+                for name in schema7.SQL:
+                    with closing(store.connect(name)) as db, db:
+                        db.execute("BEGIN IMMEDIATE")
+                        if not history(db, SCHEMA[name], upgrading=True):
+                            raise RuntimeError("Missing schema")
+                        upgrade_passes(db, name)
                 verify()
                 store.atomic_write(marker(), json.dumps({"version": VERSION, "state": "active"}))
                 return
@@ -282,6 +303,7 @@ def apply():
                 upgrade_actions(db, name)
                 if name == "nova.db":
                     upgrade_voice(db)
+                upgrade_passes(db, name)
         verify()
         if state["source"] != source_digest():
             raise RuntimeError("Migration inputs changed. Restore the checkpoint")
