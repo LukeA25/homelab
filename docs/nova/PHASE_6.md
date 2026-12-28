@@ -11,7 +11,7 @@ Phase 5 was accepted with the recorded device deferrals. Luke authorized 6.1 imp
 | 6.3 | Add personalized proactive reasoning passes and check-ins | Implemented with every pass in preview. Turning a pass on needs Luke. |
 | 6.4 | Generate and revise shared visuals by voice and text | Implemented. Device acceptance pending. |
 | 6.5 | Add interactive visuals with isolated rendering | Implemented with an isolation proof on each device. Device acceptance pending. |
-| 6.6 | Verify the release and recovery path and review readiness for Phase 7 | In progress. Stop for review before Phase 7. |
+| 6.6 | Verify the release and recovery path and review readiness for Phase 7 | Released with schema 7. Device acceptance pending. Stop for review before Phase 7. |
 
 Luke found the acknowledgment timing good and some short phrases forced. If speech is tuned later, let the phrasing fit the request without a fixed word or line limit. After the NOVA V2 plan, Luke may evaluate a voice pipeline with separate speech recognition, language model and text-to-speech components.
 

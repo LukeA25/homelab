@@ -464,3 +464,21 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Deployment** — Gateway, engine and dashboard released in 21 s on protocol 3 and schema 6. Encrypted checkpoint `~/nova-backups/before-recap-privacy-20261228T064540Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `68d2a67c95ed25a040992b095f0087e0fc51483584092016de6679fe903337ab`. Previous images are `nova-recovery:pre-recap-privacy-gateway`, `pre-recap-privacy-engine` and `pre-recap-privacy-dashboard`.
 
 **Open** — The earlier forget on `83129b7` replaced words in one December 22 user turn and cleared that recap. The original remains in `before-natural-confirm-20261228T062549Z.tar.gpg`. Restoring it awaits Luke's decision. Device retest is pending.
+
+### 6.1 acceptance · 2026-12-28
+
+**Device** — Forgetting a profile fact ran without a question, the recap did not name it and the transcript was unchanged. Luke accepted 6.1 and waived the remaining checks. Those are the late reminder correction, two reconnects, a topic change during an approval, the provider timeout, the engine outage and the matched latency comparison. They have no device evidence. The December 22 message stays as edited.
+
+### 6.2–6.5 check-ins and visuals · 2026-12-28
+
+**Source** — `7cd478e` adds schema 7, planning evidence, check-in passes, visuals, the Home sheet and check-in controls. `cb5c60e` gives the model the exact reviewed part names and retries a silent provider stream after 40 seconds. See [as built](PHASE_6.md#as-built).
+
+**Tests** — 336 assistant tests passed on `cb5c60e`. The deploy guard, backup checks and Caddy validation passed on `7cd478e`. In Chromium and WebKit, 32 isolation and rendering checks and 16 Home checks passed in each. These covered network, storage and page access attempts, endless loops, forged messages and hostile markup.
+
+**Real model** — Check-in decisions were acceptable in 45 of 45 samples across 15 synthetic scenarios, median 2.4 s. An earlier run scored 42 of 45 and exposed an unreachable-goal rule that was fixed. Five sample visuals drew in 4 to 31 s and four edits took 1 to 3 s with only the requested change. Four further architecture drawings succeeded on the first attempt in 14 to 24 s.
+
+**Deployment** — Two upgrades, rollback and restore passed on a private copy of live data. Gateway, engine, dashboard and Caddy routes released in 27 s with schema 7, then the gateway and engine in 22 s. Encrypted offline checkpoint `~/nova-backups/before-visuals-20261228T072039Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `6dffe433d845a4a7b491b830be8dbb9320c66b0ddd11ea4a303e8138cd1c4fdd`. Previous images are `nova-recovery:pre-visuals-gateway`, `pre-visuals-engine` and `pre-visuals-dashboard`. They need the schema 6 checkpoint.
+
+**Live check** — The first live drawing failed after 119 s when the model used an unknown part name and the retry stalled. After `cb5c60e` the same request drew in 14 s. A practice morning check-in returned quiet in 2.7 s. No notification was sent.
+
+**Open** — All four check-ins are in preview. Device acceptance is pending for voice-requested visuals, spoken edits, the interactive isolation proof on the iPhone and check-in quality. Stop for review before Phase 7.
