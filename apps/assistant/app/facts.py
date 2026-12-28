@@ -7,6 +7,8 @@ import time
 
 from . import knowledge, last_turn, memory, sessions
 
+FORGOTTEN = "Nova forgot something from this conversation at the user's request."
+
 
 def fingerprint(text):
     return hashlib.sha256(" ".join(text.casefold().split()).encode()).hexdigest()
@@ -128,24 +130,18 @@ def forget(key, revision, receipt=None):
         origins = [json.loads(r[0]) for r in db.execute("SELECT source FROM memory_sources WHERE memory=?", (key,))]
         affected = {s["session"] for s in origins if s.get("session")}
         phrases.update(s["evidence"] for s in origins if s.get("evidence"))
-        # Remove exact evidence spans while preserving unrelated parts of a long turn.
         for phrase in phrases:
             db.execute("INSERT OR IGNORE INTO forgotten VALUES(?)", (fingerprint(phrase),))
+        # Transcripts stay as they were. Recaps feed later conversations, so they drop the fact.
         pattern = re.compile("|".join(re.escape(p) if len(p.strip()) >= 4 else "^"+re.escape(p)+"$"
                                       for p in sorted(phrases,key=len,reverse=True) if p), re.I)
-        for tid, sid, text in db.execute("SELECT id,session_id,text FROM turns"):
-            cleaned = pattern.sub("[removed]", text)
-            if cleaned != text:
-                affected.add(sid)
-                db.execute("UPDATE turns SET text=? WHERE id=?", (cleaned,tid))
-        affected.update(r[0] for r in db.execute("SELECT id,summary FROM sessions WHERE summary IS NOT NULL")
-                        if pattern.search(r[1]))
+        for sid, summary in db.execute("SELECT id,summary FROM sessions WHERE summary IS NOT NULL").fetchall():
+            if sid not in affected and not pattern.search(summary):
+                continue
+            db.execute("UPDATE sessions SET summary=? WHERE id=?", (FORGOTTEN, sid))
+            db.execute("UPDATE session_summaries SET summary=? WHERE session=?", (FORGOTTEN, sid))
+            db.execute("DELETE FROM memory_fts WHERE ref=? AND kind='summary'", (sid,))
         for sid in affected:
-            db.execute("UPDATE sessions SET summary=NULL,memory_status='skipped' WHERE id=? AND ended_at IS NOT NULL", (sid,))
-            db.execute("DELETE FROM session_summaries WHERE session=?", (sid,))
-            db.execute("DELETE FROM memory_fts WHERE ref=?", (sid,))
-            db.execute("""INSERT INTO memory_fts SELECT text,'turn:'||role,session_id,ts FROM turns
-                WHERE session_id=? AND role IN ('assistant','user') AND text!='[removed]'""", (sid,))
             db.execute("UPDATE import_progress SET state='forgotten' WHERE session=?", (sid,))
         for table in ("memory_categories", "memory_evidence", "memory_revisions"):
             db.execute(f"DELETE FROM {table} WHERE memory_id=?", (key,))

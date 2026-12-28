@@ -148,7 +148,7 @@ export function Conversation() {
   async function edit(fact: Fact, remove=false) {
     const path = "memory/" + encodeURIComponent(fact.id);
     if (remove) {
-      if (!confirm("Permanently remove this fact, its versions and matching transcript evidence? Related summaries will be cleared. Retained backups are separate.")) return;
+      if (!confirm("Permanently remove this fact from memory? Recaps that mention it will be cleared. Past conversations and backups are kept.")) return;
       await api(path + "?revision=" + fact.revision, undefined, fact.id);
     } else {
       const text = prompt("Correct this memory. The previous version stays in history.", fact.text);

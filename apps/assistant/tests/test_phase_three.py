@@ -99,7 +99,8 @@ def test_memory_lifecycle(owner):
         assert client.delete(path+"?revision=3").status_code == 422
         assert client.delete(path+"?revision=3",headers={"X-Confirm-Deletion":key}).is_success
         assert client.get(path).status_code == 404
-    assert not sessions.search("woodworking sailing")
+    assert not facts.search(phone,"woodworking sailing")
+    assert {h["kind"] for h in sessions.search("woodworking sailing")} == {"turn:user"}
     assert observations.add("Likes sailing",kind="statement",source=source) is None
     assert "sailing" not in knowledge.read("user_model")
 
@@ -266,8 +267,11 @@ def test_revision_recall_and_erasure_preserves_other_topics(owner):
     assert facts.search(phone,"geology")[0]["text"] == "I study physics"
     facts.forget(first["id"],2)
     assert facts.search(phone,"piano")[0]["id"] == second["id"]
-    assert "piano" in sessions.turns(sid)[0]["text"]
-    assert not sessions.search("geology physics")
+    # Forgetting covers saved memory. The conversation itself is untouched.
+    assert sessions.turns(sid)[0]["text"] == "I study geology. I also play piano."
+    assert sessions.search("geology")
+    assert not facts.search(phone,"geology") and not facts.search(phone,"physics")
+    assert observations.add("I study geology",kind="statement",source={}) is None
 
 
 def test_forget_requires_approval_and_waits_for_idle(owner):
@@ -319,3 +323,21 @@ def test_forget_names_the_fact_without_storing_it(owner, monkeypatch, clear):
     else:
         assert out["status"] == "approval_required" and "zeppelins" in out["read_back"]
     assert "zeppelins" not in approvals.recent("forget_memory")[0]["read_back"]
+
+
+def test_forgetting_clears_the_fact_from_recaps_only(owner):
+    phone,_=owner
+    said, other = [sessions.create("live",phone.id) for _ in range(2)]
+    sessions.add_turn(said,"user","My kite is called Zephyr")
+    sessions.add_turn(other,"user","What is due Friday?")
+    for sid, recap in ((said,"The user named a kite Zephyr."),(other,"Reviewed Friday deadlines.")):
+        sessions.end(sid,"end")
+        sessions.finish_memory(sid,recap)
+    item = observations.add("The user has a kite named Zephyr",kind="statement",
+        source=dict(session=said,evidence="My kite is called Zephyr"))
+    before = [sessions.turns(s) for s in (said,other)]
+    facts.forget(item["id"],1)
+    assert [sessions.turns(s) for s in (said,other)] == before
+    recaps = {s["id"]: s["summary"] for s in sessions.recent(limit=5,device_id=phone.id)}
+    assert recaps == {said: facts.FORGOTTEN, other: "Reviewed Friday deadlines."}
+    assert not [h for h in sessions.search("Zephyr",device_id=phone.id) if h["kind"] == "summary"]

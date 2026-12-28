@@ -43,6 +43,11 @@ of defaults. Prefer the latest correction and mark uncertain patterns tentative.
 supported defaults in the model Summary. Never treat defaults as authorization.
 Include decisions, unresolved questions and follow-up in the summary. Use changes for targeted
 topic rename/split/merge by assigning complete replacement topic lists to supplied IDs and revisions.
+When the user asks Nova to forget, delete or stop remembering something it knows about them,
+the summary says only that Nova was asked to forget something, or how many things. Never say
+what: no names, subject, description or hint, even where the conversation discussed it earlier.
+Record no observation about it or about the request, and leave it out of user_model and changes.
+This covers remembered facts only. Deleted homework, reminders and events are described normally.
 Produce:
 - summary: one or two sentences on what the conversation was about and what was decided or done.
 - observations: at most 8 new, durable things worth remembering. Skip small talk, device commands

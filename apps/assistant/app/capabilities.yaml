@@ -328,14 +328,14 @@ capabilities:
     policy: approval
     ask: unclear
     effect: write
-    summary: Permanently remove one remembered fact and its matching evidence. The gateway asks only if the request is unclear.
+    summary: Permanently remove one remembered fact from long-term memory. The gateway asks only if the request is unclear.
     description: >-
       Only when the user asks to forget or remove something. Search first, then call this without
       asking. Call it once per fact when the user names several. A fact that appears in the
       profile in your context is separate, so also remove that line with update_profile.
       Removal finishes when the conversation ends. Say it is set to be removed, not that it is gone.
-      Retained backups are separate.
-    read_back: "Permanently forget {id} revision {revision}, including prior versions and matching transcript evidence, after active conversations end?"
+      Past conversation transcripts are kept, and so are backups.
+    read_back: "Permanently forget {id} revision {revision}, including prior versions, after active conversations end?"
     parameters:
       type: object
       properties:
