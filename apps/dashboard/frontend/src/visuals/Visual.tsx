@@ -2,6 +2,7 @@ import { Component, useState, type ReactNode } from "react";
 import { Chart } from "./Chart";
 import { Diagram } from "./Diagram";
 import { Custom, Interactive } from "./Frame";
+import type { Look } from "./look";
 import type { Block } from "./types";
 import "./visuals.css";
 
@@ -16,7 +17,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
   render() { return this.state.failed ? <p role="alert">This part could not be displayed.</p> : this.props.children; }
 }
 
-type Props = { artifact: string; revision: number; live?: boolean };
+type Props = { artifact: string; revision: number; live?: boolean; look?: Look };
 
 /** Rises into place only if it arrived while the visual was being drawn. */
 function Rise({ as: Tag, live, children }: { as: "tr" | "li" | "section"; live?: boolean; children: ReactNode }) {
@@ -25,12 +26,12 @@ function Rise({ as: Tag, live, children }: { as: "tr" | "li" | "section"; live?:
   return <Tag className={kind + (rise ? "viz-rise" : "") || undefined}>{children}</Tag>;
 }
 
-function Body({ block, artifact, revision, live }: Props & { block: Block }) {
+function Body({ block, artifact, revision, live, look }: Props & { block: Block }) {
   switch (block.type) {
     case "pending": return <div className="viz-pending" role="img" aria-label="This part is being drawn" />;
     case "text": return <p className="viz-text">{block.body}</p>;
     case "chart": return <Chart block={block} live={live} />;
-    case "diagram": return <Diagram block={block} live={live} />;
+    case "diagram": return <Diagram block={block} live={live} look={look} />;
     case "custom": return <Custom block={block} live={live} />;
     case "interactive": return <Interactive block={block} artifact={artifact} revision={revision} />;
     case "table": return <div className="viz-scroll" tabIndex={0}><table><thead><tr>{block.columns.map((c, i) => <th scope="col" key={i}>{c}</th>)}</tr></thead>

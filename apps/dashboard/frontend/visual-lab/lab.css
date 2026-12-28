@@ -1,0 +1,29 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #0d1a14; color: #e7f4ec; font: 15px/1.4 system-ui, sans-serif; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; max-width: 1240px; margin: 0 auto; padding: 16px; align-items: start; }
+.stage { position: sticky; top: 16px; min-width: 0; }
+.show { margin: 12px auto 0; }
+.bar { display: flex; gap: 8px; }
+.bar select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; color-scheme: dark; text-overflow: ellipsis; }
+button, select, textarea { min-height: 42px; padding: 8px 14px; border: 1px solid #2f4d40; border-radius: 10px; background: #183327; color: inherit; font: inherit; }
+button { cursor: pointer; }
+.main { flex: 1; background: #9ce9ac; color: #0d1a14; border-color: #9ce9ac; font-weight: 600; }
+fieldset { border: 1px solid #2f4d40; border-radius: 12px; margin: 0 0 14px; padding: 8px 14px 12px; }
+legend { padding: 0 6px; color: #a3b9ad; }
+.controls label { display: grid; grid-template-columns: 116px minmax(0, 1fr) 34px; align-items: center; gap: 10px; min-height: 38px; }
+.controls output { text-align: right; color: #a3b9ad; font-variant-numeric: tabular-nums; }
+input[type=range], input[type=checkbox] { accent-color: #9ce9ac; width: 100%; }
+.controls .colors { display: grid; grid-template-columns: 1fr 1fr; }
+.controls .colors label { grid-template-columns: 40px 1fr; text-transform: capitalize; }
+input[type=color] { width: 40px; height: 30px; padding: 0; border: 0; background: none; }
+.controls .tick { grid-template-columns: 24px 1fr; }
+.controls .tick input { width: 20px; height: 20px; }
+textarea { width: 100%; font-size: 16px; }
+p[role=status] { min-height: 22px; }
+@media (max-width: 760px) {
+  main { grid-template-columns: minmax(0, 1fr); padding: 10px; gap: 12px; }
+  /* The picture stays in sight while the sliders scroll under it. */
+  .stage { top: 0; z-index: 1; background: #0d1a14; padding: 6px 0; }
+  .show { max-height: 52vh; overflow-y: auto; }
+  .wide { display: none; }
+}

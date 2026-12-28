@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-/** to is where the numbers should be. A new item starts at from. step items appear one after another. */
-export type Goal = { to: number[]; from?: number[]; step?: boolean; slow?: boolean; with?: string };
+/** to is where the numbers should be. A new item starts at from. step items appear one after another. now skips easing. */
+export type Goal = { to: number[]; from?: number[]; step?: boolean; slow?: boolean; now?: boolean; with?: string };
 type Entry = { at: number[]; start: number };
 
 // Milliseconds between parts, so a burst still reads as a sequence. A long queue speeds up.
@@ -20,7 +20,7 @@ export function useMotion(goals: Map<string, Goal>, play: boolean) {
   for (const key of [...known.keys()]) if (!goals.has(key)) known.delete(key);
   for (const [key, goal] of goals) {
     const old = known.get(key);
-    if (skip || !old && first.current && !play) known.set(key, { at: [...goal.to], start: 0 });
+    if (skip || goal.now || !old && first.current && !play) known.set(key, { at: [...goal.to], start: 0 });
     else if (!old) {
       let start = goal.with ? known.get(goal.with)?.start ?? now : now;
       if (goal.step) { start = Math.max(now, next.current); next.current = start + (start - now > LONG ? HURRY : GAP); }

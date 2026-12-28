@@ -135,11 +135,13 @@ For phone acceptance, create an assignment by subject, say “remind me about it
 
 **Live drawing** — `visual_spec.preview` turns an unfinished answer into parts that are complete and safe to show. New diagrams nest links in their parts, so each box arrives with its connections. `motion.ts` eases every position toward its latest goal, spaces out bursts and honors reduced motion. Custom and interactive blocks show a placeholder until their markup passes validation, then come in piece by piece. A refused answer never replaces the last good version.
 
+**Layout and movement** — The model chooses the parts, names, links and rough grid. `layout.ts` decides sizes, spacing and the path of every link, using the values in `look.ts`. `useCamera.ts` handles drag, pinch, wheel and keyboard. `visual-lab/` tunes the look against saved diagrams.
+
 **Isolation** — Static custom markup renders in a frame with scripts disabled. Interactive programs return drawing operations from a worker with no network, storage or page access. The frame first proves on the device that its origin is opaque, network requests fail and a runaway loop can be stopped. Any failure shows the text description.
 
 **Forgetting** — Following Luke's decision, forgetting changes saved long-term memory only. Visuals stay, like transcripts.
 
-**Checks** — `scripts/nova-simulate.py` and `scripts/nova-visual-samples.py` use the real model in a temporary store. `test_visuals.mjs` and `test_home_visuals.mjs` in the dashboard frontend run hostile content and the Home flow in Chromium and WebKit.
+**Checks** — `scripts/nova-simulate.py` and `scripts/nova-visual-samples.py` use the real model in a temporary store. `test_layout.mjs` checks layouts for overlaps. `test_visuals.mjs` and `test_home_visuals.mjs` in the dashboard frontend run hostile content and the Home flow in Chromium and WebKit.
 
 **Turning things off** — Set a pass to `off`, or set `NOVA_VISUALS=0` or `NOVA_INTERACTIVE_VISUALS=0` in both stacks and recreate the pair.
 

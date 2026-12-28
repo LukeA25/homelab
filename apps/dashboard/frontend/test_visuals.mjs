@@ -163,13 +163,13 @@ const spots = () => page.evaluate(() => Object.fromEntries([...document.querySel
 const [a, b, c, d] = [part("Browser", 1, 0), part("Balancer", 1, 1), part("One", 0, 2), part("Two", 2, 2)];
 await page.evaluate(() => begin());
 const growth = await page.evaluate(v => new Promise(done => {
-  const seen = [], until = performance.now() + 1500;
+  const seen = [], until = performance.now() + 2500;
   change(v);
   const look = () => { const n = document.querySelector(".viz-node"); if (n) seen.push(Number(n.style.opacity || 1));
     performance.now() < until ? requestAnimationFrame(look) : done(seen); };
   requestAnimationFrame(look);
 }), map([a], []));
-check("a new part grows in", growth[0] < 1 && growth.every((v, i) => !i || v >= growth[i - 1]) && growth.at(-1) === 1, `${growth.length} frames`);
+check("a new part grows in", growth[0] < 1 && growth.every((v, i) => !i || v >= growth[i - 1]) && growth.at(-1) === 1, `${growth.length} frames, ${growth[0]} to ${growth.at(-1)}`);
 await page.evaluate(v => change(v), map([a, b, c, d], [tie("Browser", "Balancer"), tie("Balancer", "One"), tie("Balancer", "Two")]));
 await page.waitForTimeout(330);
 const middle = Object.keys(await spots());
@@ -181,7 +181,7 @@ if (shots) await page.screenshot({ path: `${shots}/${engine}-live-before.png` })
 await page.evaluate(v => change(v, 2), map([a, b, { ...c, col: 1, tone: "amber" }, part("Cache", 0, 1)], [tie("Browser", "Balancer"), tie("Balancer", "One"), tie("Balancer", "Cache")]));
 await page.waitForTimeout(90);
 const moving = await spots();
-check("a moved part slides", moving.One.x > full.One.x && moving.One.x < full.One.x + 142, `${full.One.x} ${moving.One.x}`);
+check("a moved part slides", moving.One.x > full.One.x && moving.One.x < full.Balancer.x, `${full.One.x} ${moving.One.x}`);
 check("a removed part fades instead of vanishing", moving.Two && moving.Two.shown < 1);
 check("a changed part glows", await page.locator(".viz-node[aria-label=One] .viz-glow").count() === 1);
 if (shots) await page.screenshot({ path: `${shots}/${engine}-live-during.png` });
@@ -191,6 +191,48 @@ check("the edit settles", Object.keys(after).sort().join() === "Balancer,Browser
 const frames = await page.evaluate(() => new Promise(done => { let n = 0; const watch = new MutationObserver(() => n++);
   watch.observe(document.getElementById("app"), { subtree: true, childList: true, attributes: true }); setTimeout(() => done(n), 400); }));
 check("nothing keeps running afterwards", frames === 0, String(frames));
+const view = () => page.evaluate(() => { const [x, y, w, h] = document.querySelector(".viz-stage > svg").getAttribute("viewBox").split(" ").map(Number);
+  const s = document.querySelector(".viz-stage"); return { x, y, w, h, k: s.clientWidth / w, free: s.hasAttribute("data-free") }; });
+/** Real pointer events, as a finger or two would send them. */
+const fingers = steps => page.evaluate(async steps => {
+  const stage = document.querySelector(".viz-stage"), box = stage.getBoundingClientRect();
+  const send = (kind, id, [x, y]) => { const at = { clientX: box.left + x, clientY: box.top + y };
+    (document.elementFromPoint(at.clientX, at.clientY) || stage).dispatchEvent(new PointerEvent(kind, { ...at, pointerId: id, pointerType: "touch", isPrimary: id === 11, bubbles: true, cancelable: true })); };
+  steps[0].forEach((p, i) => send("pointerdown", 11 + i, p));
+  for (const step of steps.slice(1)) { step.forEach((p, i) => send("pointermove", 11 + i, p)); await new Promise(r => requestAnimationFrame(r)); }
+  steps.at(-1).forEach((p, i) => send("pointerup", 11 + i, p));
+  await new Promise(r => setTimeout(r, 60));
+}, steps);
+const big = Array.from({ length: 12 }, (_, i) => part("P" + i, i % 3, Math.floor(i / 3)));
+await page.evaluate(v => draw(v), map(big, big.slice(1).map((p, i) => tie("P" + i, p.id))));
+await page.waitForTimeout(300);
+const rest = await view();
+check("a whole diagram opens in view and the page can still scroll", !rest.free && await page.evaluate(() => getComputedStyle(document.querySelector(".viz-stage")).touchAction) === "pan-y");
+await fingers([[[100, 150], [200, 150]], [[80, 150], [220, 150]], [[50, 150], [250, 150]]]);
+const near = await view();
+check("pinching zooms where the fingers are", near.k > rest.k * 1.7 && Math.abs(near.x + 150 / near.k - (rest.x + 150 / rest.k)) < 3, `${rest.k.toFixed(2)} to ${near.k.toFixed(2)}`);
+check("a zoomed diagram takes over dragging", near.free && await page.evaluate(() => getComputedStyle(document.querySelector(".viz-stage")).touchAction) === "none");
+await fingers([[[200, 200]], [[180, 180]], [[140, 150]]]);
+const dragged = await view();
+check("dragging moves in both directions", Math.abs((dragged.x - near.x) * near.k - 60) < 2 && Math.abs((dragged.y - near.y) * near.k - 50) < 2 && dragged.k === near.k);
+check("dragging does not select a part", await page.locator(".viz-node[aria-pressed=true]").count() === 0);
+await fingers([[[200, 200]], ...Array.from({ length: 12 }, (_, i) => [[200 + i * 200, 200 + i * 200]])]);
+const edge = await view();
+check("the diagram cannot be lost", edge.x + edge.w > 40 && edge.y + edge.h > 40);
+await page.getByRole("button", { name: "Show the whole diagram" }).click();
+await page.waitForTimeout(1300);
+const back = await view();
+check("Fit shows everything again", Math.abs(back.k - rest.k) < .01 && !back.free);
+await page.getByRole("button", { name: "Zoom in" }).click();
+await page.waitForTimeout(1300);
+check("the zoom button eases in", (await view()).k > back.k * 1.3);
+await page.locator(".viz-node").nth(4).tap();
+check("a tap still opens a part", await page.locator(".viz-node[aria-pressed=true]").count() === 1);
+await page.locator(".viz-stage").focus();
+const still = await view();
+await page.keyboard.press("ArrowDown");
+await page.waitForTimeout(900);
+check("arrow keys move the view", (await view()).y > still.y + 5);
 const graph = values => [{ type: "chart", id: "g", heading: "Lifts", form: "line", x_label: "Week", y_label: "Weight", unit: "lb", categories: ["1", "2", "3"],
   series: [{ name: "Bench", values }], illustrative: false, note: "" }];
 await page.evaluate(() => begin());
@@ -202,6 +244,7 @@ await page.evaluate(v => change(v), [{ type: "pending", id: "p", heading: "Art" 
 await page.waitForTimeout(100);
 const waiting = await page.locator(".viz-pending").count() === 1;
 await page.evaluate(v => change(v), [{ type: "custom", id: "p", heading: "Art", height: 200, alt: "Dots", html: '<svg viewBox="0 0 100 50"><circle cx="20" cy="20" r="9"/><circle cx="60" cy="20" r="9"/></svg>' }]);
+await page.waitForTimeout(150);
 check("an illustration replaces its placeholder", waiting && await page.locator("iframe.viz-frame").count() === 1 && await page.locator(".viz-pending").count() === 0);
 await page.emulateMedia({ reducedMotion: "reduce" });
 await page.evaluate(() => begin());

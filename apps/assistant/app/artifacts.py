@@ -33,12 +33,13 @@ chart: categories are the x axis. Use only supplied numbers. When teaching a con
 numbers set illustrative true. Put units in unit. Keep one y scale. Use line or area only for ordered x.
 diagram: include only the parts the request is about, normally 4 to 9 nodes. Use more only when the user asks
 for everything. Never add a part just because the data lists it. Place nodes on a grid with integer col and row, one node per cell. Use at most 3 columns and grow
-downward. Follow the main flow from top to bottom, put linked nodes in adjacent cells and leave a cell empty
-when it avoids a line crossing a node. Labels are 1 to 3 words. Put one-sentence explanations in detail.
+downward. Follow the main flow from top to bottom and put linked nodes in adjacent cells. Lines route around
+nodes by themselves. Labels are 1 to 3 words in sentence case, and names keep their own capitals. Put one-sentence explanations in detail.
 The reader watches the parts appear one by one, so list them in the order you would explain them. links holds
 the arrows between a part and parts listed before it. The arrow starts at source and points at target, following
-the flow of requests, data or steps, so an arrow into this part has this part as target. Set both only when
-showing the two directions matters. List each link once. Label a link only when the label adds meaning, in 1 to 4 words. Give the same tone to parts that belong
+the flow of requests, data or steps, so an arrow into this part has this part as target. One arrow from
+the part that asks already implies the reply, so leave both false. Set both only for a continuous two-way stream
+such as live audio. List each link once. Label a link only when the label says more than the two parts already do, in 1 to 3 words of sentence case. Give the same tone to parts that belong
 together. A group surrounds nodes in neighboring cells and must not contain other nodes in its rectangle.
 custom: choose it when a shape the other blocks cannot draw explains better, such as a physical mechanism,
 an anatomy, a geometry or a spatial metaphor. Return static HTML with inline SVG and one style element.

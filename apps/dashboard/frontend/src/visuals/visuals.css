@@ -15,23 +15,31 @@
 .viz table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .viz th, .viz td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--viz-line); }
 .viz th { color: var(--viz-muted); font-weight: 500; }
-.viz-node { cursor: pointer; --tone: #9ce9ac; }
-.viz-node[data-tone=amber] { --tone: #ffc071; }
-.viz-node[data-tone=blue] { --tone: #7fb8f5; }
-.viz-node[data-tone=violet] { --tone: #b9acf7; }
-.viz-node[data-tone=coral] { --tone: #f59a8b; }
+.viz-node { cursor: pointer; --tone: var(--viz-mint, #9ce9ac); }
+.viz-node[data-tone=amber] { --tone: var(--viz-amber, #ffc071); }
+.viz-node[data-tone=blue] { --tone: var(--viz-blue, #7fb8f5); }
+.viz-node[data-tone=violet] { --tone: var(--viz-violet, #b9acf7); }
+.viz-node[data-tone=coral] { --tone: var(--viz-coral, #f59a8b); }
 .viz-node[data-tone=muted] { --tone: #a3b9ad; }
-.viz-node > :is(rect, ellipse, path) { fill: color-mix(in srgb, var(--tone) 13%, var(--viz-surface)); stroke: var(--tone); stroke-width: 1.4; }
+.viz-node > :is(rect, ellipse, path) { fill: color-mix(in srgb, var(--tone) var(--viz-fill), var(--viz-surface)); stroke: var(--tone); stroke-width: var(--viz-border); }
 .viz-node > svg { width: 16px; height: 16px; color: var(--tone); }
-.viz-node text { fill: var(--viz-ink); font-size: 14px; text-anchor: middle; }
+.viz-node text { fill: var(--viz-ink); font-size: var(--viz-text); text-anchor: middle; }
 .viz-node:focus { outline: none; }
 .viz-node:is(:focus-visible, [aria-pressed=true]) > :is(rect, ellipse, path) { stroke-width: 3; }
-.viz-link { fill: none; stroke: #86a797; stroke-width: 1.5; }
-.viz-arrow { fill: #86a797; }
-.viz-link-label { fill: #c3d6cb; font-size: 12px; text-anchor: middle; paint-order: stroke; stroke: var(--viz-surface); stroke-width: 5px; stroke-linejoin: round; }
+.viz-link { fill: none; stroke: var(--viz-link, #86a797); stroke-width: var(--viz-line-width); }
+.viz-arrow { fill: var(--viz-link, #86a797); }
+.viz-link-label rect { fill: var(--viz-surface); }
+.viz-link-label text { fill: #c3d6cb; font-size: var(--viz-link-text); text-anchor: middle; }
 .viz [data-dim] { opacity: .28; }
 .viz-group rect { fill: #ffffff08; stroke: #46685a; }
-.viz-group text { fill: var(--viz-muted); font-size: 12px; }
+.viz-group-title { fill: var(--viz-muted); font-size: 12px; paint-order: stroke; stroke: var(--viz-surface); stroke-width: 4px; stroke-linejoin: round; }
+.viz-stage { position: relative; overflow: hidden; border-radius: 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.viz-stage[data-free] { touch-action: none; cursor: grab; }
+.viz-stage[data-free]:active { cursor: grabbing; }
+.viz-stage > svg { height: 100%; }
+.viz-tools { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.viz .viz-tools button { min-width: 40px; min-height: 40px; padding: 0 10px; margin: 0; border: 1px solid var(--viz-line); border-radius: 10px;
+  background: none; color: var(--viz-ink); font: 600 15px system-ui, sans-serif; cursor: pointer; }
 .viz-detail:not(:empty) { border-top: 1px solid var(--viz-line); margin-top: 8px; padding-top: 10px; }
 .viz-detail p { margin: 4px 0 8px; }
 .viz-meta, .viz-legend, .viz-readout { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--viz-muted); }

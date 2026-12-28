@@ -10,6 +10,13 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 - Run generated interactive programs only in a terminable worker inside an opaque-origin frame that proves its isolation on each device first. Turn off with `NOVA_INTERACTIVE_VISUALS=0`, or all visuals with `NOVA_VISUALS=0`, in both stacks.
 - Add exact Caddy routes for `/api/v2/checkins` and `/api/v2/artifacts`. Architecture visuals use the reviewed `apps/assistant/app/topology.yaml`.
 
+## NOVA V2 diagram layout and movement
+
+- Diagrams drag, pinch, scroll and zoom, with a Fit button. A diagram that is fully in view leaves page scrolling alone.
+- `layout.ts` replaces the curved links. Links run in lanes between parts and never cross one. Gaps grow to fit labels, and boxes to fit names. Every size is in `look.ts`. `test_layout.mjs` checks hundreds of layouts for overlaps.
+- Drawing rules ask for sentence case, fewer labels and one-way arrows. Older visuals are capitalized when shown.
+- `visual-lab/` builds a temporary page for tuning the look. It runs as the container `nova-visual-lab` on the Tailscale address only, port 8099, outside Compose. Remove it with `docker rm -f nova-visual-lab`. Its files are in `~/.local/share/nova-visual-lab`.
+
 ## Pi-hole boot fix
 
 - Host setting `/etc/sysctl.d/90-pihole-boot.conf` lets Pi-hole start before Tailscale has its address. It lives outside this repository, so recreate it when rebuilding the host. See the [DNS recovery notes](docs/nova/PHASE_0.md#dns-and-independent-recovery).
