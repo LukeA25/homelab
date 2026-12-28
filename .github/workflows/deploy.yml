@@ -4,22 +4,34 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: homelab-deploy
   cancel-in-progress: false
 
 jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  # The only job that runs on the homelab. It starts after every test has passed.
   deploy:
+    needs: tests
     runs-on: self-hosted
     steps:
-      - name: Sync repo and deploy changed stacks
+      - name: Update the checkout and deploy changed stacks
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
-
-          REPO=/home/landerson/homelab
-          cd "$REPO"
-
+          cd /home/landerson/homelab
+          # This folder is also where work happens, so never discard anything in it.
+          if [[ "$(git branch --show-current)" != main || -n "$(git status --porcelain)" ]]; then
+            echo "::error::The homelab checkout has other work in it. Switch it to a clean main, then re-run this job."
+            exit 1
+          fi
           git fetch origin main
-          git reset --hard "${{ github.sha }}"
-
-          ./scripts/deploy.sh "${{ github.event.before }}" "${{ github.sha }}"
+          git merge --ff-only "$AFTER"
+          ./scripts/deploy.sh "$BEFORE" "$AFTER"

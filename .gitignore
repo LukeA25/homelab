@@ -4,6 +4,7 @@
 *.sqlite3
 compose/homepage/config/logs/
 __pycache__/
+node_modules/
 
 # Copyrighted source texts never belong in the repo; they live in /srv/appdata/theology-app/library
 *.epub

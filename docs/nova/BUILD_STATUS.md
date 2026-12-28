@@ -520,3 +520,9 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Deployment** — Gateway, engine and dashboard released as a pair on protocol 3 and schema 7. Previous images are `nova-recovery:pre-diagram-layout-gateway`, `pre-diagram-layout-engine` and `pre-diagram-layout-dashboard`. The temporary `nova-visual-lab` tuning page was removed after Luke accepted the default look.
 
 **Open** — Touch movement on the iPhone.
+
+### Phase 6 accepted provisionally · 2026-12-28
+
+Luke marked Phase 6 complete for now, because the rest can only be judged through daily use. He turned all four check-ins on. Not yet confirmed on the device: diagram touch movement, the interactive isolation proof, spoken edits, delivery of a real check-in and check-in quality. The Pi-hole reboot test is also open. Reopen the phase if daily use shows a problem.
+
+Next is the first part of [Phase 7](PHASE_7.md), then the iPhone app and UI work, then the rest of Phase 7.

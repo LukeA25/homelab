@@ -10,7 +10,7 @@ For NOVA V2, follow [the specification](NOVA_V2_ARCHITECTURE_AND_IMPLEMENTATION.
 
 - `apps/<name>/` — application source. `compose/<name>/` — the Docker Compose stack that runs it.
 - Runtime data lives on the host under `/srv/appdata/<name>` (homework is the exception: `/home/landerson/homework-test/data`, shared with Apple Shortcuts scripts and mounted read-only by the dashboard). Nova's live state is `/srv/appdata/nova`.
-- `/home/landerson/homelab` is both the working checkout and the deploy checkout. CI runs `git reset --hard` here on every push to `main`.
+- `/home/landerson/homelab` is both the working checkout and the deploy checkout. A push to `main` runs every test on GitHub, then fast-forwards this folder and deploys. It stops if the folder is on another branch or has uncommitted changes.
 
 **Never store runtime state in the repo checkout.** Anything a running service writes (memory, persona edits, approvals, events, logs) belongs under `/srv/appdata/<service>`. `apps/assistant/data/` is the pre-Phase-1 location and is untracked once the Phase 1 deploy is applied.
 
@@ -57,7 +57,7 @@ Inside `agent-worker` there is no Docker access. Use `homelab-ops` (`stacks`, `p
 
 ### Deploys
 
-`scripts/deploy.sh` (run by CI on push to `main`) allows only the eight routine stacks above. Keep its allowlist and `apps/ops-runner` aligned and run `bash scripts/nova-smoke.sh` after changes. Shared assistant changes hold the engine for paired release. Engine-only Compose changes must reuse the running image. Other matched stacks require separate manual action after approval. Check [source and live differences](docs/nova/PHASE_0.md) first. The Phase 1 rollout verified Notify is protected. Recheck the effective policy after any runner rollback.
+`scripts/deploy.sh` (run by CI on push to `main`, after `scripts/test.sh` passes on GitHub) allows only the eight routine stacks above. Keep its allowlist and `apps/ops-runner` aligned and run `bash scripts/nova-smoke.sh` after changes. Shared assistant changes hold the engine for paired release. Engine-only Compose changes must reuse the running image. Other matched stacks require separate manual action after approval. Check [source and live differences](docs/nova/PHASE_0.md) first. The Phase 1 rollout verified Notify is protected. Recheck the effective policy after any runner rollback.
 
 ### Recovery path independent of Nova
 

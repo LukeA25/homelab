@@ -1,0 +1,22 @@
+# NOVA V2 · Phase 7 · Repository, tests and recovery
+
+Luke split this phase on 2026-12-28. The part that protects existing work comes first, then the iPhone app and UI work in Phase 8, then the rest.
+
+## Now
+
+| Item | State |
+|---|---|
+| Tests on every push, on GitHub's machines | `.github/workflows/ci.yml` runs `scripts/test.sh` |
+| Deploys wait for tests and never discard local work | `.github/workflows/deploy.yml` |
+| Secret scan of every push | `ci.yml` |
+| Pull requests required for `main`, and strangers' workflows blocked | Needs a GitHub sign-in on this host |
+| `main` brought up to date | Pending |
+| Scheduled backups off the NOVA disk | Pending Luke's choice of destination |
+
+## After the iPhone app
+
+Automatic paired releases with rollback, testing only what changed, versioned images with recorded digests, migration checks before release, templates and the wider documentation pass. Section "Phase 7" of the [architecture](../../NOVA_V2_ARCHITECTURE_AND_IMPLEMENTATION.md) stays the full list, including its acceptance checks.
+
+## Working on a change
+
+Work on a branch, push it and open a pull request. Run the same checks locally with `scripts/test.sh`. NOVA itself is still released by hand as a gateway and engine pair.

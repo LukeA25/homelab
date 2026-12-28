@@ -10,7 +10,7 @@ async function check(browser, width) {
   page.on("pageerror", e => errors.push(e.message));
   let requests = 0;
   let cancels = 0;
-  let job = { id: "fixture", title: "Demo work", revision: 1, status: "awaiting_approval",
+  let job = { id: "fixture", title: "Demo work", revision: 1, status: "running",
     progress: null, cancelable: true, created: Date.now()/1000, updated: Date.now()/1000 };
   await page.addInitScript(() => {
     window.EventSource = class extends EventTarget {
@@ -50,7 +50,7 @@ async function check(browser, width) {
   });
   await page.goto("https://nova.home.arpa/");
   const work = page.locator("#nova-jobs");
-  await work.getByText("Waiting for approval").waitFor();
+  await work.getByText("In progress").waitFor();
   assert.ok(await page.locator("#talk").isVisible());
   assert.ok(!((await work.innerText()).includes("%")));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -58,11 +58,11 @@ async function check(browser, width) {
   await page.evaluate(() => window.testStream.onerror());
   await work.getByText(/Reconnecting/).waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
-  await work.getByText("Waiting for approval").waitFor();
+  await work.getByText("In progress").waitFor();
   assert.ok(requests > before);
-  await work.locator(".job-line summary").click();
+  await work.locator(".job-line:not(.action-card) summary").click();
   await work.getByText("Cancel request").click();
-  await work.locator(".job-history summary").first().click();
+  await work.locator(".job-history summary").last().click();
   await work.getByText("Canceled").waitFor();
   assert.equal(cancels, 1);
   await page.evaluate(j => window.testStream.dispatchEvent(new MessageEvent("job", {
