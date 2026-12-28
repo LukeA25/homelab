@@ -332,3 +332,31 @@ async def test_job_recovery_leaves_visuals_to_their_builder(phone):
     artifacts.claim()
     await jobs.reconcile()
     assert status(made["job"])["status"] == "running"
+
+
+@pytest.mark.asyncio
+async def test_a_stalled_answer_is_tried_again(phone):
+    made, state, provider = await draw(phone, TimeoutError(), BASE, facts="135 140")
+    assert state == "succeeded" and "rejected" not in provider.calls[1]["content"]
+    _, state, provider = await draw(phone, TimeoutError(), TimeoutError(), TimeoutError(), request="Again")
+    assert state == "failed" and len(provider.calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_silent_stream_times_out(phone, monkeypatch):
+    class Silent:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        def __aiter__(self): return self
+        async def __anext__(self): await asyncio.sleep(30)
+
+    class Client:
+        def __init__(self, **_): self.responses = self
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def create(self, **_): return Silent()
+
+    monkeypatch.setattr(artifacts, "AsyncOpenAI", Client)
+    monkeypatch.setattr(artifacts, "SILENCE", 0.05)
+    with pytest.raises(TimeoutError):
+        await artifacts.generate("p", "c", {})

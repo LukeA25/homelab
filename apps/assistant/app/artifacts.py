@@ -10,13 +10,14 @@ from pathlib import Path
 from uuid import uuid4
 
 import yaml
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI
 
 from . import audit, devices, evidence, jobs, knowledge, routing, visual_spec
 from .config import settings
 
 log = logging.getLogger("nova.visuals")
 LEASE = 240
+SILENCE = 40  # Seconds without any stream event before a request counts as stalled.
 MAX_AGE = 900
 SCOPE = "nova.visuals"
 SOURCES = {"nova_architecture": [], "my_week": ["planning.read"]}
@@ -257,7 +258,8 @@ async def generate(prompt, content, schema, *, strong=False, on_text=None):
                 text={"format": {"type": "json_schema", "name": "visual", "strict": True, "schema": schema}})
             text = ""
             async with stream:
-                async for event in stream:
+                events = aiter(stream)
+                while (event := await asyncio.wait_for(anext(events, None), SILENCE)) is not None:
                     if event.type == "response.output_text.delta":
                         text += event.delta
                         if on_text:
@@ -306,7 +308,8 @@ async def build(work, provider=None):
     known = visual_spec.numbers(" ".join((body["request"], body["facts"], json.dumps(data or ""),
                                           json.dumps(current or ""))))
     limits = dict(known=known, interactive=live, topology=None if current else map_)
-    prompt = STYLE + (INTERACT if live else STATIC_ONLY) + (EDIT if current else "")
+    named = f"Every diagram node id must be one of these exact ids: {', '.join(map_['nodes'])}.\n" if limits["topology"] else ""
+    prompt = STYLE + named + (INTERACT if live else STATIC_ONLY) + (EDIT if current else "")
     ask = {"request": body["request"], "facts": body["facts"]} | ({"data": data} if data else {}) | (
         {"current_visual": current} if current else {})
     schema = (visual_spec.edit_schema if current else visual_spec.create_schema)(live)
@@ -345,11 +348,15 @@ async def build(work, provider=None):
                 raise ValueError("the edits changed nothing")
             return spec, notes, sources
         except (ValueError, KeyError, TypeError) as exc:
-            feedback = str(exc)[:300]
+            feedback = str(exc)[:400]
             log.info("Visual attempt %d rejected (%s)", attempt + 1, feedback[:120])
+        except (TimeoutError, APIConnectionError, APIStatusError) as exc:
+            if attempt == 2:
+                raise
+            log.info("Visual attempt %d stalled (%s)", attempt + 1, type(exc).__name__)
         if not await asyncio.to_thread(running, work):
             raise Stopped
-    raise ValueError(feedback)
+    raise ValueError(feedback or "No usable answer")
 
 
 async def run(work, provider=None):

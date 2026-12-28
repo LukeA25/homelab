@@ -246,7 +246,8 @@ def check_diagram(block, topology):
     if topology:
         links = {tuple(link[:2]) for link in topology["links"]}
         if extra := keys - topology["nodes"].keys():
-            raise ValueError(f"{sorted(extra)[0]} is not in the reviewed topology. Use its node ids")
+            raise ValueError(f"{sorted(extra)[0]} is not in the reviewed topology. "
+                             f"Node ids must be from {', '.join(topology['nodes'])}")
         for edge in edges:
             pair = edge["source"], edge["target"]
             if pair not in links and not (edge["both"] and pair[::-1] in links):
