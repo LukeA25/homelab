@@ -412,3 +412,15 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Device** — Luke accepted the acknowledgment update on iPhone. Timing felt good and the behavior worked. Some acknowledgments felt cut short or forced. Future tuning can let the phrasing fit the conversation without a fixed one-word or one-line limit. The acknowledgment item is closed with the deployed behavior.
 
 **Future consideration** — After the current NOVA V2 plan, Luke may evaluate a voice pipeline with separate speech recognition, language model and text-to-speech components.
+
+### 6.1 partial results · 2026-12-28
+
+**Finding** — Code review showed that a voice request with several steps reported only the later failure after an earlier step had succeeded. The new tests reproduced it on `49733f3`.
+
+**Source** — Revision `a99dbaa` leads with confirmed steps whenever a request stops early. It covers rejected steps, open questions, partial calendar writes, provider failures and expired leases. An expired lease can name only the tool, since stored steps omit arguments. No schema change.
+
+**Tests** — 246 assistant tests, the deploy guard and the backup rehearsal passed. Six of the seven new tests fail on the previous source. The seventh is a control. Replies from the model were scripted. No live provider trial.
+
+**Deployment** — Paired gateway and engine ready on `a99dbaa`, protocol 3 and schema 6, released in 19 s with no open sessions or active jobs. `NOVA_CLIENT_DELEGATION=primary` now lives in `compose/assistant/.env`, so recreating the gateway keeps the trial mode. Encrypted checkpoint `~/nova-backups/before-partial-results-20261228T061110Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `a69d491cb7d3d4c25ea96cd4a4b9d40697cbebd26427367dd278681ab5e2e83e`. Previous images are `nova-recovery:pre-partial-results-gateway` and `nova-recovery:pre-partial-results-engine`.
+
+**Device** — Pending. Ask for two actions where the second cannot succeed and check that NOVA reports both. The remaining 6.1d phone and failure checks stay open.
