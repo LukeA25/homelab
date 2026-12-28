@@ -138,14 +138,14 @@ async def test_preview_appears_before_the_rest(phone):
 
 
 def drawn_node(key, col, row, *links):
-    return node(key, col, row) | {"links": [dict(part=p, direction=d, label="", dashed=False) for p, d in links]}
+    return node(key, col, row) | {"links": [dict(source=a, target=b, label="", dashed=False, both=both) for a, b, both in links]}
 
 
 DRAWN = dict(title="Load balancer", blocks=[
     dict(type="diagram", id="map", heading="Map", groups=[dict(id="copies", label="Copies", nodes=["one", "two"])],
-         nodes=[drawn_node("browser", 1, 0), drawn_node("balancer", 1, 1, ("browser", "from")),
-                drawn_node("one", 0, 2, ("balancer", "from")), drawn_node("two", 2, 2, ("balancer", "from")),
-                drawn_node("data", 1, 3, ("one", "both"), ("two", "from"))]),
+         nodes=[drawn_node("browser", 1, 0), drawn_node("balancer", 1, 1, ("browser", "balancer", False)),
+                drawn_node("one", 0, 2, ("balancer", "one", False)), drawn_node("two", 2, 2, ("balancer", "two", False)),
+                drawn_node("data", 1, 3, ("one", "data", True), ("two", "data", False))]),
     dict(type="table", id="roles", heading="", columns=["Part", "Job"], rows=[["One", "Serves"], ["Two", "Serves"]]),
     chart(135, 140)], summary="How it fits together")
 
@@ -166,7 +166,7 @@ def test_every_arriving_prefix_can_be_shown():
     final = visual_spec.check(copy.deepcopy(DRAWN), known=known)
     assert visual_spec.preview(text, known=known)["blocks"] == final["blocks"]
     edges = {e["id"]: (e["source"], e["target"], e["both"]) for e in final["blocks"][0]["edges"]}
-    assert edges["browser-balancer"] == ("browser", "balancer", False) and edges["data-one"][2]
+    assert edges["browser-balancer"] == ("browser", "balancer", False) and edges["one-data"][2]
 
 
 def test_arriving_edits_change_only_what_they_name():

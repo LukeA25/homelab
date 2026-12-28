@@ -35,7 +35,7 @@ NODE = obj(id=TEXT, label=TEXT, detail=TEXT, col=WHOLE, row=WHOLE, shape=one(*SH
            icon=one(*ICONS))
 EDGE = obj(id=TEXT, source=TEXT, target=TEXT, label=TEXT, dashed=FLAG, both=FLAG)
 # New diagrams nest each link in the later of its two parts, so a part and its links arrive together.
-LINK = obj(part=TEXT, direction=one("to", "from", "both"), label=TEXT, dashed=FLAG)
+LINK = obj(source=TEXT, target=TEXT, label=TEXT, dashed=FLAG, both=FLAG)
 DRAWN = obj(**NODE["properties"], links=many(LINK))
 GROUP = obj(id=TEXT, label=TEXT, nodes=many(TEXT))
 CONTROL = obj(id=TEXT, label=TEXT, kind=one("slider", "choice"), min=NUMBER, max=NUMBER, step=NUMBER, value=NUMBER,
@@ -336,16 +336,14 @@ def expand(block):
     for node in block.get("nodes", []):
         nodes.append({k: v for k, v in node.items() if k != "links"})
         for link in node.get("links", []):
-            if set(LINK["properties"]) - link.keys() or "id" not in node:
+            if set(LINK["properties"]) - link.keys():
                 continue  # Still arriving. A finished answer always has every field.
-            ends = (link["part"], node["id"]) if link["direction"] == "from" else (node["id"], link["part"])
-            key = base = f"{ends[0]}-{ends[1]}"[:36]
+            key = base = f"{link['source']}-{link['target']}"[:36]
             count = 2
             while key in used:
                 key, count = f"{base}-{count}", count + 1
             used.add(key)
-            edges.append({"id": key, "source": ends[0], "target": ends[1], "label": link["label"],
-                          "dashed": link["dashed"], "both": link["direction"] == "both"})
+            edges.append({"id": key} | {k: link[k] for k in LINK["properties"]})
     return block | {"nodes": nodes, "edges": edges}
 
 

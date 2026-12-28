@@ -32,6 +32,9 @@ CASES = {
                               "together, and a database."),
                  "Teach what a load balancer does: browser to load balancer to two identical monolith copies to one shared "
                  "database."),
+    "flow": (dict(request="Diagram coffee brewing with parts named Beans, Grinder, Brewer and Cup, in that order."), None),
+    "loop": (dict(request="Diagram how a neural network learns, with parts named Input, Hidden, Prediction, Loss and "
+                          "Weight update. Show the forward pass and the learning step."), None),
     "interactive": (dict(request="Show how sample rate affects a sampled sine wave, with a slider I can drag, so I can "
                                  "see aliasing."), None),
 }
@@ -81,6 +84,15 @@ async def main(names, revise):
         print(name, "drawn" if spec else "FAILED", item["seconds"], "s, first part", item["first_part"], "s,", len(item["states"]), "live states |",
               spec and [b["type"] for b in spec["blocks"]], "| edit", item.get("edit_seconds"), "first", item.get("edit_first"),
               len(item.get("edit_states", [])), "live states", item.get("changes"))
+    for name, order in {"flow": ["beans", "grinder", "brewer", "cup"], "loop": ["input", "hidden", "prediction", "loss"],
+                        "monolith": ["browser", "server", "database"]}.items():
+        spec = out.get(name, {}).get("first")
+        if spec:
+            block = next(b for b in spec["blocks"] if b["type"] == "diagram")
+            find = lambda word: next((n["id"] for n in block["nodes"] if word in (n["id"] + n["label"]).lower().replace("app", "server")), word)
+            pairs = {(e["source"], e["target"]) for e in block["edges"]}
+            ways = [(find(a), find(b)) for a, b in zip(order, order[1:])]
+            print(name, "arrows", "ok" if all(w in pairs for w in ways) else f"LOOK {sorted(pairs)}")
     with knowledge.connection() as db:
         for row in db.execute("SELECT model,count(*),sum(input),sum(output),sum(cost),max(elapsed) FROM model_usage GROUP BY model"):
             print(tuple(row))
