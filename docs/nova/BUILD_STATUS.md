@@ -452,3 +452,15 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Known gap** — Erasure removes a saved fact and its exact evidence. Paraphrases in old transcripts and summaries stay searchable.
 
 **Device retest** — Pending for forgetting the remaining profile fact.
+
+### 6.1 forgetting and recaps · 2026-12-28
+
+**Decision** — Luke limited forgetting to saved long-term memory. Past and current transcripts stay unchanged. The recap says that something was forgotten and never what. This closes the known gap recorded above as intended behavior.
+
+**Source** — Revision `5ebf207`. `facts.forget` no longer edits turns. Recaps of conversations that supplied the fact, or that quote it, become a neutral note. The memory pass describes a forget request without its subject and saves no observation about it. The Home delete prompt matches.
+
+**Tests** — 260 assistant tests passed. In 24 isolated real-model recaps with synthetic transcripts, 18 mentioned a forget request without naming the fact and 6 controls described ordinary deletions normally.
+
+**Deployment** — Gateway, engine and dashboard released in 21 s on protocol 3 and schema 6. Encrypted checkpoint `~/nova-backups/before-recap-privacy-20261228T064540Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `68d2a67c95ed25a040992b095f0087e0fc51483584092016de6679fe903337ab`. Previous images are `nova-recovery:pre-recap-privacy-gateway`, `pre-recap-privacy-engine` and `pre-recap-privacy-dashboard`.
+
+**Open** — The earlier forget on `83129b7` replaced words in one December 22 user turn and cleared that recap. The original remains in `before-natural-confirm-20261228T062549Z.tar.gpg`. Restoring it awaits Luke's decision. Device retest is pending.
