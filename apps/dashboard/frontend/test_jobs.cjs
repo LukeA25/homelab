@@ -62,7 +62,7 @@ async function check(browser, width) {
   assert.ok(requests > before);
   await work.locator(".job-line:not(.action-card) summary").click();
   await work.getByText("Cancel request").click();
-  await work.locator(".job-history > summary").last().click();
+  await work.getByText(/^Last \d+ request/).click();
   await work.getByText("Canceled").waitFor();
   assert.equal(cancels, 1);
   await page.evaluate(j => window.testStream.dispatchEvent(new MessageEvent("job", {
