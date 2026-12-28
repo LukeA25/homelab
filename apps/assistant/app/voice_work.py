@@ -14,7 +14,33 @@ SELECT = """SELECT w.*, j.device,j.session,j.status,j.revision,j.cancelable,j.cr
             FROM voice_work w JOIN jobs j ON j.id=w.id """
 LEASE = 150
 MAX_AGE = 300
+CONTROLS = {"control_voice_work", "close_session"}
 _wake = None
+
+
+def label(tool):
+    return tool.removeprefix("change_").removesuffix("_direct").replace("_", " ")
+
+
+def with_completed(message, done):
+    """Lead with confirmed steps when a request stops before finishing."""
+    return f"Already done: {'; '.join(done)}. Remaining: {message}" if done else message
+
+
+def confirmed_steps(db, key):
+    from . import registry
+
+    rows = db.execute(
+        "SELECT tool FROM voice_steps WHERE job=? AND state='done' ORDER BY ordinal",
+        (key,),
+    ).fetchall()
+    return [
+        label(r["tool"])
+        for r in rows
+        if r["tool"] not in CONTROLS
+        and (cap := registry.get(r["tool"]))
+        and cap.effect == "write"
+    ]
 
 
 def allowed(row, device):
@@ -199,7 +225,10 @@ def claim():
                     db,
                     row,
                     "outcome_unknown",
-                    "Interrupted during execution. Check the result before retrying.",
+                    with_completed(
+                        "Interrupted during execution. Check the result before retrying.",
+                        confirmed_steps(db, row["id"]),
+                    ),
                 )
             else:
                 jobs.change(db, row["id"], "retry_wait")
@@ -274,6 +303,8 @@ async def run(work):
                     "outcome_unknown",
                     "Execution was interrupted. Check the result before retrying.",
                 )
+            if state != "succeeded":
+                message = with_completed(message, work.get("completed"))
             finish(db, current, state, message)
     audit.operation(
         "voice_execution_finished",

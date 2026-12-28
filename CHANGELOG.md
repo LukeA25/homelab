@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 6.1.1
 
+- Report confirmed steps when a multi-step voice request stops early, including rejected steps, open questions, partial calendar writes, provider failures and expired leases. No schema change. Release the gateway and engine together.
+- Keep `NOVA_CLIENT_DELEGATION=primary` in `compose/assistant/.env` during the phone trial so recreating the gateway preserves the voice mode. Clear it to return new sessions to Responses mode.
 - Allow GPT-Live to acknowledge a delegated command briefly while background execution proceeds. When the result is already ready, go straight to the outcome.
 - Share short-lived app references across voice and text within a device thread. Infer routine details using current app state, corrections and learned preferences. Keep the selected phone on client delegation.
 - Resolve Homework subjects, support another Gym set and partial Finance edits, match calendar title words, and streamline lighting follow-ups. Deploy Finance before the paired gateway and engine. Schema stays at 6.

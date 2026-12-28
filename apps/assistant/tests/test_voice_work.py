@@ -456,3 +456,135 @@ def test_scratch_that_only_stops_a_recent_current_request(phone):
     previous = submit(phone, "Compare my calendar", 3)
     voice_work.submit(phone, "thread", "new-call", "other", 1, "Never mind")
     assert state(previous)["status"] == "queued"
+
+
+def scripted(monkeypatch, *replies):
+    """Drive the backend loop with fixed tool calls. An exception simulates a provider failure."""
+    replies = iter(replies)
+
+    async def infer(prompt, items, tools, client):
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, str):
+            return SimpleNamespace(output=[], text=reply)
+        name, args = reply
+        call = SimpleNamespace(name=name, arguments=json.dumps(args), call_id=name)
+        return SimpleNamespace(output=[call], text="")
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+    monkeypatch.setattr(voice_executor, "infer", infer)
+    monkeypatch.setattr(voice_executor.openai_client, "_client", Client)
+    monkeypatch.setattr(voice_executor.openai_client, "function_calls", lambda r: r.output)
+    monkeypatch.setattr(voice_executor.openai_client, "output_text", lambda r: r.text)
+
+
+ADD = ("add_homework", {"title": "Essay", "course_code": "ENGL 1010", "due": "2027-01-05"})
+LIGHTS_ON = ("set_room_lights", {"room_id": "bedroom", "on": True})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "second,status,remaining",
+    [
+        ({"ok": False, "error": "Room offline"}, "failed", "Room offline"),
+        ({"ok": False, "question": "Which room?"}, "succeeded", "Which room?"),
+        (RuntimeError("timeout"), "outcome_unknown", "unconfirmed"),
+    ],
+)
+async def test_partial_request_reports_confirmed_step(
+    phone, monkeypatch, second, status, remaining
+):
+    async def add(args, ctx):
+        return {"id": 7, "title": args["title"]}
+
+    async def lights(args, ctx):
+        if isinstance(second, Exception):
+            raise second
+        return second
+
+    monkeypatch.setitem(tools.HANDLERS, "add_homework", add)
+    monkeypatch.setitem(tools.HANDLERS, "set_room_lights", lights)
+    scripted(monkeypatch, ADD, LIGHTS_ON)
+    key = submit(phone, "Add my essay, then fix the lights")
+    await voice_work.run(voice_work.claim())
+    row = state(key)
+    assert row["status"] == status
+    assert row["result"].startswith("Already done: add homework: Essay. Remaining: ")
+    assert remaining in row["result"]
+
+
+@pytest.mark.asyncio
+async def test_provider_failure_after_confirmed_step(phone, monkeypatch):
+    async def add(args, ctx):
+        return {"id": 7, "title": args["title"]}
+
+    monkeypatch.setitem(tools.HANDLERS, "add_homework", add)
+    scripted(monkeypatch, ADD, RuntimeError("provider down"))
+    key = submit(phone, "Add my essay, then fix the lights")
+    await voice_work.run(voice_work.claim())
+    row = state(key)
+    assert row["status"] == "outcome_unknown"
+    assert row["result"].startswith("Already done: add homework: Essay.")
+
+
+@pytest.mark.asyncio
+async def test_reads_and_success_are_not_reported_as_partial(phone, monkeypatch):
+    async def rooms(args, ctx):
+        return []
+
+    async def add(args, ctx):
+        return {"ok": False, "error": "Rejected"}
+
+    monkeypatch.setitem(tools.HANDLERS, "get_rooms", rooms)
+    monkeypatch.setitem(tools.HANDLERS, "add_homework", add)
+    scripted(monkeypatch, ("get_rooms", {}), ADD)
+    key = submit(phone, "Check the rooms, then add my essay")
+    await voice_work.run(voice_work.claim())
+    assert state(key)["result"] == "Rejected"
+
+    async def saved(args, ctx):
+        return {"id": 7, "title": args["title"]}
+
+    monkeypatch.setitem(tools.HANDLERS, "add_homework", saved)
+    scripted(monkeypatch, ADD, "Your essay is in Homework.")
+    key = submit(phone, "Add my essay to Homework", span=2)
+    await voice_work.run(voice_work.claim())
+    assert state(key)["result"] == "Your essay is in Homework."
+
+
+def test_partial_calendar_write_names_saved_parts():
+    out = {
+        "ok": False,
+        "result": {
+            "ok": False,
+            "status": "partial",
+            "completed": [{"role": "event", "start": "2027-01-05T10:00", "end": "2027-01-05T11:00"}],
+        },
+    }
+    args = {"operation": "create", "title": "Call"}
+    assert voice_executor.completed("calendar_direct", args, out) == [
+        "calendar (create): event at 2027-01-05T10:00"
+    ]
+    assert not voice_executor.completed("calendar_direct", args, {"ok": False, "result": {"status": "awaiting_input"}})
+
+
+def test_expired_lease_names_confirmed_steps(phone):
+    key = submit(phone, "Add my essay, then fix the lights")
+    voice_work.claim()
+    with jobs.transaction() as db:
+        db.execute("INSERT INTO voice_steps VALUES(?,1,'get_rooms','a','done')", (key,))
+        db.execute("INSERT INTO voice_steps VALUES(?,2,'add_homework','b','done')", (key,))
+        db.execute("INSERT INTO voice_steps VALUES(?,3,'set_room_lights','c','started')", (key,))
+        voice_executor.seal(db, key)
+        db.execute("UPDATE jobs SET lease=? WHERE id=?", (time.time() - 1, key))
+    voice_work.claim()
+    row = state(key)
+    assert row["status"] == "outcome_unknown"
+    assert row["result"].startswith("Already done: add homework. Remaining: Interrupted")

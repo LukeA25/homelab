@@ -139,6 +139,39 @@ def summary(name, args, out, text):
     return f"{room.replace('_', ' ')} lights: {result['lights_on']} of {result['lights_total']} on."
 
 
+def completed(name, args, out):
+    """Describe confirmed effects, so a later failure cannot hide them."""
+    cap = registry.get(name)
+    if not cap or cap.effect != "write" or name in voice_work.CONTROLS:
+        return []
+    result = out.get("result")
+    result = result if isinstance(result, dict) else {}
+    label = voice_work.label(name)
+    action = args.get("action") or args.get("operation")
+    if action:
+        label += f" ({action.replace('_', ' ')})"
+    if result.get("status") == "partial":
+        parts = [f"{p['role']} at {p['start']}" for p in result.get("completed", [])]
+    else:
+        parts = result.get("undone") if name == "undo_action" else None
+    if not out["ok"] and not parts:
+        return []
+    if result.get("status") == "discarded":
+        return []
+    if not parts:
+        subject = next(
+            (
+                str(source[field]).replace("_", " ")
+                for source in (args, result)
+                for field in ("title", "name", "exercise", "room_id")
+                if source.get(field)
+            ),
+            "",
+        )
+        parts = [subject] if subject else []
+    return [": ".join(filter(None, (label, ", ".join(map(str, parts))[:120])))]
+
+
 def seal(db, key):
     db.execute("UPDATE voice_work SET effect=1 WHERE id=?", (key,))
     if db.execute(
@@ -189,6 +222,7 @@ async def step(work, device, ordinal, name, args):
                 "UPDATE voice_steps SET state=? WHERE job=? AND ordinal=?",
                 (status, key, ordinal),
             )
+        work.setdefault("completed", []).extend(completed(name, args, out))
         if work["call"].startswith("conv_"):
             sessions.add_turn(work["call"], "tool", status, tool=name, ok=out["ok"])
         return out
@@ -385,8 +419,10 @@ async def reason(work, device, prompt, items, tools, client):
         result = out.get("result")
         if out.get("status") == "pending":
             return "submitted", "The request was submitted. Its result is pending."
+        if isinstance(result, dict) and result.get("status") == "partial":
+            return "outcome_unknown", result.get("error") or "Part of it is unconfirmed."
         if out.get("status") == "outcome_unknown" or (
-            isinstance(result, dict) and result.get("status") in ("partial", "unknown")
+            isinstance(result, dict) and result.get("status") == "unknown"
         ):
             return (
                 "outcome_unknown",
