@@ -8,7 +8,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 export PYTHONDONTWRITEBYTECODE=1
-scratch="$(mktemp -d)"
+# A short path, because NOVA's tests open Unix sockets in it.
+scratch="$(mktemp -d /tmp/t.XXXX)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 # suite <folder> <requirements...> -- <tests...>
@@ -18,7 +19,7 @@ suite() {
   shift
   echo "==> $dir"
   (cd "$dir" && uv run --python 3.12 --no-project "${needs[@]}" --with pytest --with pytest-asyncio --with pytest-xdist --with httpx \
-    python -m pytest -q -p no:cacheprovider --basetemp="$scratch/${dir//\//-}" "$@")
+    python -m pytest -q -p no:cacheprovider --basetemp="$scratch/t" "$@")
 }
 
 case "${1:-}" in
