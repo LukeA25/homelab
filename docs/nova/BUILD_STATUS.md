@@ -438,3 +438,17 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Deployment** — Paired release ready in 19 s on protocol 3 and schema 6. Encrypted checkpoint `~/nova-backups/before-natural-confirm-20261228T062549Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `7e4bedb36963751039b4bb890f7bc4a10b7deb01dc42e509bad0fd2fa20dce16`. Previous images are `nova-recovery:pre-natural-confirm-gateway` and `nova-recovery:pre-natural-confirm-engine`.
 
 **Device retest** — Pending for one-step deletion, a casual yes, and a late correction.
+
+### 6.1 forgetting memories · 2026-12-28
+
+**Device** — On `83129b7` Luke reported that the first tests seemed good. The logs show an assignment removed after "never mind" without a question, and a two-part request that reported the lights done and the set not logged. Forgetting two test facts took two confirmations. One saved memory was erased when the call ended. The other fact was held in the profile and was never handled. NOVA described the scheduled removal as unconfirmed. The late reminder correction, a topic change during a pending approval and reconnects do not appear in the logs and stay open.
+
+**Source** — Revision `b71b6c0`. `forget_memory` now uses `ask: unclear`. NOVA handles each fact named in a request, including profile lines, and says removal is set for the end of the conversation. The consent check sees the memory text, and the stored approval keeps only its ID.
+
+**Tests** — 259 assistant tests passed. In 12 isolated real-model requests to forget facts, all named facts were handled without a question. Three questions about forgetting and three corrections deleted nothing.
+
+**Deployment** — Paired release ready in 19 s on protocol 3 and schema 6. Encrypted checkpoint `~/nova-backups/before-forget-fix-20261228T063755Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `482c92292790ad63cc7787bf4ee9700967d7d0c2b21d21aa8e0dd4007b3a4673`. Previous images are `nova-recovery:pre-forget-fix-gateway` and `nova-recovery:pre-forget-fix-engine`.
+
+**Known gap** — Erasure removes a saved fact and its exact evidence. Paraphrases in old transcripts and summaries stay searchable.
+
+**Device retest** — Pending for forgetting the remaining profile fact.
