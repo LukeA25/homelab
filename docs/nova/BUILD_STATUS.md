@@ -424,3 +424,17 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Deployment** — Paired gateway and engine ready on `a99dbaa`, protocol 3 and schema 6, released in 19 s with no open sessions or active jobs. `NOVA_CLIENT_DELEGATION=primary` now lives in `compose/assistant/.env`, so recreating the gateway keeps the trial mode. Encrypted checkpoint `~/nova-backups/before-partial-results-20261228T061110Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `a69d491cb7d3d4c25ea96cd4a4b9d40697cbebd26427367dd278681ab5e2e83e`. Previous images are `nova-recovery:pre-partial-results-gateway` and `nova-recovery:pre-partial-results-engine`.
 
 **Device** — Pending. Ask for two actions where the second cannot succeed and check that NOVA reports both. The remaining 6.1d phone and failure checks stay open.
+
+### 6.1 phone session and natural confirmation · 2026-12-28
+
+**Device** — On `a99dbaa` Luke reported that most checks worked. The logs show first words captured, an unrelated question answered during a calendar lookup, and a reminder created, corrected and canceled. The correction needed a repeat. Removing one test assignment took three confirmations. The logs do not show a two-part request that stops partway, a topic change during a pending approval, or a reconnect. Those checks stay open.
+
+**Cause** — The approval check treated a plain "Yeah" as unrelated when NOVA had paraphrased its question. Replaying it gave the wrong answer in 5 of 5 calls. Deletions also asked even when the request itself was clear. A correction that arrived after its request had run failed instead of editing the result.
+
+**Source** — Revision `83129b7`. Replies are judged with the turns before them and any natural yes counts. Homework and guitar deletions use `ask: unclear`, so the gateway runs them when the user's own words clearly request the named item. The approval record is kept with `resolved_via` set to `request`. If the check fails or the item cannot be named, NOVA asks. Finance, memory, coding and protected operations still ask once. Late corrections use the app's edit tool. Course names match across plurals.
+
+**Tests** — 255 assistant tests, the deploy guard and the backup rehearsal passed. Isolated real-model runs with synthetic data matched the expected decision in 155 of 155 calls, covering agreement, retraction, questions, conditions, wrong items and topic changes. In 18 replayed requests with stubbed tools, all 12 deletions ran without a question and the other 6 deleted nothing. Those replays took about 4 to 5 s each, up to 9 s.
+
+**Deployment** — Paired release ready in 19 s on protocol 3 and schema 6. Encrypted checkpoint `~/nova-backups/before-natural-confirm-20261228T062549Z.tar.gpg` passed decryption, checksums and integrity checks. SHA-256 `7e4bedb36963751039b4bb890f7bc4a10b7deb01dc42e509bad0fd2fa20dce16`. Previous images are `nova-recovery:pre-natural-confirm-gateway` and `nova-recovery:pre-natural-confirm-engine`.
+
+**Device retest** — Pending for one-step deletion, a casual yes, and a late correction.
