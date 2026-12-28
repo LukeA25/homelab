@@ -517,6 +517,6 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 
 **Real model** — Ten fresh drawings had no unneeded two-way arrows, and arrow direction was right in all six with a known answer.
 
-**Deployment** — Gateway, engine and dashboard released as a pair on protocol 3 and schema 7. Previous images are `nova-recovery:pre-diagram-layout-gateway`, `pre-diagram-layout-engine` and `pre-diagram-layout-dashboard`. The temporary `nova-visual-lab` container serves the tuning page on the tailnet only.
+**Deployment** — Gateway, engine and dashboard released as a pair on protocol 3 and schema 7. Previous images are `nova-recovery:pre-diagram-layout-gateway`, `pre-diagram-layout-engine` and `pre-diagram-layout-dashboard`. The temporary `nova-visual-lab` tuning page was removed after Luke accepted the default look.
 
-**Open** — Touch movement on the iPhone and Luke's choice of look.
+**Open** — Touch movement on the iPhone.

@@ -15,7 +15,7 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 - Diagrams drag, pinch, scroll and zoom, with a Fit button. A diagram that is fully in view leaves page scrolling alone.
 - `layout.ts` replaces the curved links. Links run in lanes between parts and never cross one. Gaps grow to fit labels, and boxes to fit names. Every size is in `look.ts`. `test_layout.mjs` checks hundreds of layouts for overlaps.
 - Drawing rules ask for sentence case, fewer labels and one-way arrows. Older visuals are capitalized when shown.
-- `visual-lab/` builds a temporary page for tuning the look. It runs as the container `nova-visual-lab` on the Tailscale address only, port 8099, outside Compose. Remove it with `docker rm -f nova-visual-lab`. Its files are in `~/.local/share/nova-visual-lab`.
+- `visual-lab/` builds a temporary page for tuning the look. It is not running. Luke kept the default look, so the container was removed on 2026-12-28.
 
 ## Pi-hole boot fix
 
