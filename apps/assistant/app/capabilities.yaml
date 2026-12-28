@@ -198,7 +198,7 @@ capabilities:
     summary: Rewrite the user's profile (stable facts, preferences, routines) when the user explicitly tells you to remember or correct something.
     description: >-
       Replace the profile file with a consolidated rewrite. Only when the user explicitly states a
-      stable fact, preference or routine to remember, or corrects one. Merge it into the current
+      stable fact, preference or routine to remember, corrects one, or asks you to forget one. Merge it into the current
       profile shown in your context; keep it compact. Never on your own initiative.
     parameters:
       type: object
@@ -326,12 +326,15 @@ capabilities:
     app: nova
     scope: nova.memory
     policy: approval
+    ask: unclear
     effect: write
-    summary: Permanently remove one remembered fact and its matching evidence after confirmation.
+    summary: Permanently remove one remembered fact and its matching evidence. The gateway asks only if the request is unclear.
     description: >-
-      Only on an explicit privacy request. Search first, describe the exact fact and ask for approval.
-      Queued deletion waits for active responses and live voice sessions to end.
-      Retained backups are separate. Never report completion until the job succeeds.
+      Only when the user asks to forget or remove something. Search first, then call this without
+      asking. Call it once per fact when the user names several. A fact that appears in the
+      profile in your context is separate, so also remove that line with update_profile.
+      Removal finishes when the conversation ends. Say it is set to be removed, not that it is gone.
+      Retained backups are separate.
     read_back: "Permanently forget {id} revision {revision}, including prior versions and matching transcript evidence, after active conversations end?"
     parameters:
       type: object

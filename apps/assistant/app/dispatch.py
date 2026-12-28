@@ -7,7 +7,7 @@ from typing import Any
 
 from . import approvals, audit, devices, jobs, migrations, references, registry
 from .config import settings
-from .tools import DESCRIBE, HANDLERS, CallContext
+from .tools import DESCRIBE, HANDLERS, UNSTORED, CallContext
 
 
 async def call(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, Any]:
@@ -45,7 +45,7 @@ async def _authorized(name, args, ctx, cap):
     if cap.policy == "approval":
         if ctx.approval_handled:
             return {"ok":False,"status":"already_handled","error":"Use the existing confirmation outcome."}
-        text = registry.read_back(cap, args)
+        text = spoken = registry.read_back(cap, args)
         clear = False
         if cap.ask == "unclear":
             # Name the item so the user and the consent check judge the same thing.
@@ -54,8 +54,10 @@ async def _authorized(name, args, ctx, cap):
             except Exception:
                 label = None
             if label:
-                text = f"Delete {label}?"
-                clear = await approvals.requested(ctx.user_text, text, ctx.device.id, ctx.session_id)
+                spoken = f"Delete {label}?"
+                if name not in UNSTORED:
+                    text = spoken
+                clear = await approvals.requested(ctx.user_text, spoken, ctx.device.id, ctx.session_id)
         approval = approvals.create(
             capability=name,
             args=args,
@@ -77,7 +79,7 @@ async def _authorized(name, args, ctx, cap):
             "ok": False,
             "status": "approval_required",
             "approval_id": approval["id"],
-            "read_back": text,
+            "read_back": spoken,
             "instruction": (
                 "Ask once whether to proceed with the exact change. "
                 "Only the gateway can resolve this. Do not repeat the call."

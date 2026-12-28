@@ -95,7 +95,8 @@ user's own words count as a request. Assistant messages only show what the user 
 requested: a reasonable listener would be confident the user wants this specific item
 removed. Polite forms such as "can you delete it" are requests. Casual wording, a partial
 name that fits, pronouns with one sensible referent, taking back something just added, and
-agreeing to the assistant's question about it all count. Details the user left out, such as
+agreeing to the assistant's question about it all count. Asking to forget a saved memory
+is a request to remove it. One request can cover several items, and each one counts. Details the user left out, such as
 the due date, are not a reason to doubt a request that fits.
 unsure: the item could reasonably be a different one, the user asked whether they should or
 what would happen, spoke hypothetically, attached a condition, declined, changed the subject, only wants it edited,

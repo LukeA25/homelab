@@ -4,7 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 6.1.1
 
-- Stop repeated confirmations. A casual "yeah" now approves even when NOVA paraphrased the question. Homework and guitar deletions run directly when the user's words clearly request the item, controlled by `ask: unclear` in the capability index. Finance, memory, coding and protected operations still ask once.
+- Stop repeated confirmations. A casual "yeah" now approves even when NOVA paraphrased the question. Homework and guitar deletions run directly when the user's words clearly request the item, controlled by `ask: unclear` in the capability index. Finance, coding and protected operations still ask once.
+- Forget memories on a clear request, handle every fact named in one request, and cover facts held in the profile. Report scheduled removal accurately. The approval record never stores the forgotten text.
 - Apply a correction that arrives after a voice request has already run, and match spoken course names across plurals. No schema change. Release the gateway and engine together.
 - Report confirmed steps when a multi-step voice request stops early, including rejected steps, open questions, partial calendar writes, provider failures and expired leases. No schema change. Release the gateway and engine together.
 - Keep `NOVA_CLIENT_DELEGATION=primary` in `compose/assistant/.env` during the phone trial so recreating the gateway preserves the voice mode. Clear it to return new sessions to Responses mode.

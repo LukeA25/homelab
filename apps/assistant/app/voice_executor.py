@@ -274,6 +274,10 @@ async def execute(work, device):
             resolution=resolution,
         )
         if resolution.get("decision") == "yes":
+            if resolution["status"] == "pending" and resolution["ok"]:
+                if pending["capability"] == "forget_memory":
+                    return "submitted", "Set to be removed when this conversation ends."
+                return "submitted", "Approved and started. The result will follow."
             if resolution["status"] in (
                 "pending",
                 "outcome_unknown",
@@ -437,7 +441,9 @@ async def reason(work, device, prompt, items, tools, client):
                 }
             )
             continue
-        if out.get("status") == "pending":
+        if out.get("status") == "pending" and not (
+            item.name == "forget_memory" and out["ok"]
+        ):
             return "submitted", "The request was submitted. Its result is pending."
         if isinstance(result, dict) and result.get("status") == "partial":
             return "outcome_unknown", result.get("error") or "Part of it is unconfirmed."

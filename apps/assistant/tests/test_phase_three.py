@@ -293,3 +293,29 @@ def test_forget_requires_approval_and_waits_for_idle(owner):
         assert not facts.search(phone)
         assert approvals.get(approval)["status"] == "executed"
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("clear", [True, False])
+def test_forget_names_the_fact_without_storing_it(owner, monkeypatch, clear):
+    from app import dispatch, approvals
+    from app.tools import CallContext
+    phone,_=owner
+    item = observations.add("I collect zeppelins",kind="statement",source={})
+    asked = []
+
+    async def requested(text, operation, device, session):
+        asked.append(operation)
+        return clear
+
+    monkeypatch.setattr(approvals, "requested", requested)
+    ctx = CallContext(phone,"thread","request","forget the zeppelin thing")
+    out = asyncio.run(dispatch.call("forget_memory",dict(id=item["id"],revision=1),ctx))
+    assert "zeppelins" in asked[0]
+    if clear:
+        assert out["ok"] and out["status"] == "pending"
+        assert facts.search(phone)
+        asyncio.run(jobs.reconcile())
+        assert not facts.search(phone)
+    else:
+        assert out["status"] == "approval_required" and "zeppelins" in out["read_back"]
+    assert "zeppelins" not in approvals.recent("forget_memory")[0]["read_back"]

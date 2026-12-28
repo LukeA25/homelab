@@ -341,7 +341,21 @@ HANDLERS: dict[str, Handler] = {
 }
 
 # Names the exact item for capabilities that ask only when a request is unclear.
+# A forgotten fact must not survive in the approval record, so its label is never stored.
+UNSTORED = {"forget_memory"}
+
+
+async def _describe_memory(args):
+    from . import facts, knowledge
+    with knowledge.connection() as db:
+        item = facts.lookup(db, args["id"])
+    if item["revision"] != args["revision"]:
+        raise ValueError("Reload this memory")
+    return f'the saved memory "{item["text"][:300]}"'
+
+
 DESCRIBE = {
+    "forget_memory": _describe_memory,
     "delete_homework": homework.describe,
     "guitar_delete_song": guitar.describe("songs"),
     "guitar_delete_playlist": guitar.describe("playlists"),

@@ -626,3 +626,55 @@ async def test_settled_waits_for_a_running_request(phone):
         voice_work.finish(db, work, "succeeded", "Yes.")
     assert (await asyncio.wait_for(waiting, 2))["result"] == "Yes."
     assert (await voice_work.settled(phone, "thread", "missing")) is None
+
+
+def remember(*facts_):
+    from app import observations
+
+    return [observations.add(t, kind="statement", source={})["id"] for t in facts_]
+
+
+@pytest.mark.asyncio
+async def test_one_request_forgets_every_named_memory(phone, monkeypatch):
+    first, second = remember("I have a blue fish", "I own a kite")
+
+    async def requested(*args):
+        return True
+
+    monkeypatch.setattr(approvals, "requested", requested)
+    scripted(
+        monkeypatch,
+        ("forget_memory", {"id": first, "revision": 1}),
+        ("forget_memory", {"id": second, "revision": 1}),
+        "Both are set to be removed.",
+    )
+    key = submit(phone, "Forget both of those")
+    await voice_work.run(voice_work.claim())
+    assert state(key)["result"] == "Both are set to be removed."
+    await jobs.reconcile()
+    from app import facts
+
+    assert not facts.search(phone)
+
+
+@pytest.mark.asyncio
+async def test_approved_forget_is_scheduled_not_unconfirmed(phone, monkeypatch):
+    (fact,) = remember("I have a blue fish")
+    answers = iter([False])
+
+    async def requested(*args):
+        return next(answers)
+
+    async def interpret(text, pending):
+        return "approve"
+
+    monkeypatch.setattr(approvals, "requested", requested)
+    monkeypatch.setattr(approvals, "interpret", interpret)
+    scripted(monkeypatch, ("forget_memory", {"id": fact, "revision": 1}))
+    submit(phone, "Forget the fish maybe")
+    await voice_work.run(voice_work.claim())
+    key = submit(phone, "Yes", span=2)
+    await voice_work.run(voice_work.claim())
+    row = state(key)
+    assert row["status"] == "succeeded"
+    assert row["result"] == "Set to be removed when this conversation ends."

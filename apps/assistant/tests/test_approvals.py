@@ -209,13 +209,14 @@ def test_delete_without_user_words_or_label_always_asks(homework_rows, decisions
     assert not homework_rows
 
 
-def test_only_low_risk_deletes_can_skip_the_question():
+def test_only_personal_item_deletes_can_skip_the_question():
     from app import registry
 
     assert {c.name for c in registry.load().values() if c.ask == "unclear"} == {
         "delete_homework",
         "guitar_delete_song",
         "guitar_delete_playlist",
+        "forget_memory",
     } == set(tools.DESCRIBE)
 
 
