@@ -80,4 +80,4 @@ def test_ui_cannot_confirm_without_worker_change_scope(client):
     r = client.post(f"/api/cursor/proposals/{row['id']}/confirm", headers={"X-Assistant-Token": viewer})
     assert r.status_code == 403
     listed = client.get("/api/cursor/proposals", headers={"X-Assistant-Token": viewer}).json()["proposals"]
-    assert listed[-1]["status"] == "pending"
+    assert listed == []

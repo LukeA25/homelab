@@ -30,7 +30,6 @@ import {
 } from "@/lib/utils";
 import "./nova-tv.css";
 import {
-  isPastTvScheduledWake,
   TV_BEDROOM_ID,
   TV_BEDROOM_WAKE_LIGHTS,
   tvWakeDateKey,
@@ -549,6 +548,9 @@ export default function TvDashboard() {
     lightsMut.mutate({ ...TV_BEDROOM_WAKE_LIGHTS });
   }, [lightsMut, setSharedBlank]);
 
+  const latestWake = useRef(wakeDisplay);
+  latestWake.current = wakeDisplay;
+
   const toggleBlank = () => {
     const nextBlanked = !blanked;
     setSharedBlank(nextBlanked);
@@ -585,14 +587,29 @@ export default function TvDashboard() {
 
   useEffect(() => {
     if (!tz || !blanked) return;
-    if (!isPastTvScheduledWake(now, tz)) return;
-
-    const today = tvWakeDateKey(now, tz);
-    if (autoWakeDateRef.current === today) return;
-
-    autoWakeDateRef.current = today;
-    wakeDisplay();
-  }, [now, tz, blanked, wakeDisplay]);
+    let cancelled = false;
+    let checking = false;
+    async function checkWake() {
+      const today = tvWakeDateKey(new Date(), tz!);
+      if (checking || autoWakeDateRef.current === today) return;
+      checking = true;
+      try {
+        const response = await fetch("/api/v2/tv-wake", {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (!cancelled && result.wake) {
+          autoWakeDateRef.current = today;
+          latestWake.current();
+        }
+      } catch { /* Retry while blanked. */ }
+      finally { checking = false; }
+    }
+    void checkWake();
+    const timer = window.setInterval(checkWake, 15000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [tz, blanked]);
 
   return (
     <div

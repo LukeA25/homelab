@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
  const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gym-browser-'));
  const server=require('node:child_process').spawn('python3',[path.join(__dirname,'server.py')],{
-   env:{...process.env,OPENAI_API_KEY:'',GYM_NOTIFY_URL:'',NOTIFY_TOKEN:'',GYM_BIND:'127.0.0.1',GYM_PORT:'18915',GYM_DB:path.join(dir,'test.sqlite')},
+   env:{...process.env,OPENAI_API_KEY:'',GYM_NOTIFY_URL:'',GYM_OUTBOX_TOKEN:'',GYM_BIND:'127.0.0.1',GYM_PORT:'18915',GYM_DB:path.join(dir,'test.sqlite')},
    stdio:'ignore'
  });
  let browser;
@@ -60,7 +60,7 @@ const assert=require('node:assert/strict');
  await p.getByText('Edit routines',{exact:true}).click();
  await p.getByLabel('Save as').fill('Trial routine');
  await p.getByText('Save routine',{exact:true}).click();
- await p.getByRole('button',{name:'Home',exact:true}).click();
+ await p.getByRole('button',{name:'Train',exact:true}).click();
  await p.locator('#routine').selectOption('Trial routine');
  assert.equal(await p.getByText('Barbell Bench Press',{exact:true}).count(),0);
  await p.getByText('Weekly availability',{exact:true}).click();

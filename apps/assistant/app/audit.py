@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -61,8 +62,34 @@ def _base(kind: str) -> dict[str, Any]:
 def operation(kind: str, **fields: Any) -> None:
     """Gateway action, auth decision, approval or worker call."""
     record = _base(kind)
-    record.update({k: sanitize(v) for k, v in fields.items()})
+    allowed = {"tool", "decision", "scope", "ok", "duration_ms", "approval_id", "via",
+               "state", "monitor_id", "attempt", "conversation", "job_id", "status", "revision",
+               "month_usd", "limit_usd", "model", "tokens", "purpose"}
+    record.update({k: sanitize(v) for k, v in fields.items() if k in allowed})
+    if fields.get("tool") == "set_room_lights" and isinstance(fields.get("args"), dict):
+        record["args"] = {k: v for k, v in fields["args"].items()
+                          if k in {"room_id", "on"} and v in ("bedroom", "living_room", True, False)}
     _append(OPERATIONS, record)
+
+
+async def measured(purpose, model, call):
+    """Record provider metadata without prompts, responses or exception bodies."""
+    from .contracts import ProviderUsage
+    start = time.monotonic()
+    result = None
+    try:
+        result = await call
+        return result
+    finally:
+        try:
+            usage = ProviderUsage(purpose=purpose, model=getattr(result, "model", None) or model,
+                                  duration_ms=int(1000 * (time.monotonic() - start)),
+                                  tokens=getattr(getattr(result, "usage", None), "total_tokens", None))
+            operation("provider", ok=result is not None, **usage.model_dump(exclude_none=True))
+        except (OSError, ValueError):
+            # A telemetry failure must never trigger a second provider call.
+            import logging
+            logging.getLogger(__name__).warning("Provider telemetry unavailable")
 
 
 def state_change(

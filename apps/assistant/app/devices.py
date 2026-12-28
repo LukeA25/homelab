@@ -171,11 +171,11 @@ def verify(token: str | None) -> Device | None:
     return _row_device(row)
 
 
-def get_active(device_id: str) -> Device | None:
+def get_active(device_id: str, *, allow_legacy: bool = False) -> Device | None:
     """Look up a device that is still enrolled, without its credential (for signed sessions)."""
     with _conn() as conn:
         row = conn.execute(
-            "SELECT * FROM devices WHERE id = ? AND legacy = 0 AND revoked_at IS NULL", (device_id,)
+            "SELECT * FROM devices WHERE id = ? AND (legacy = 0 OR ?) AND revoked_at IS NULL", (device_id, allow_legacy)
         ).fetchone()
     return _row_device(row) if row else None
 

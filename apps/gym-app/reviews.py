@@ -154,25 +154,18 @@ def service_tick(path, now):
         first_period = os.getenv("GYM_NOTIFY_FIRST_SUNDAY")
         if first_period and sunday < dt.date.fromisoformat(first_period):
             return
-        if now < due or not os.getenv("GYM_NOTIFY_URL") or not os.getenv("NOTIFY_TOKEN"):
+        if now < due or not os.getenv("GYM_OUTBOX_TOKEN"):
             return
         db.execute("begin immediate")
         if db.execute("select delivered from reviews where period=?",(period,)).fetchone()[0]:
             return
-        # Match Nova's outbox semantics. Commit the claim before an external send.
-        # An unacknowledged handoff stays unknown (-1) until reconciled.
-        db.execute("update reviews set delivered=-1 where period=?", (period,))
+        # Retry the same period after a lost response. NOVA deduplicates by period.
         db.commit()
-        try:
-            response = post(os.environ["GYM_NOTIFY_URL"],os.environ["NOTIFY_TOKEN"],{
-            "app":"nova","title":"Your weekly gym review is ready","body":"Your training review for "+period+" is available in Gym under Progress.",
-            "url":"/","tag":"gym-review-"+period})
-        except urllib.error.URLError as exc:
-            if isinstance(exc.reason, ConnectionRefusedError):
-                db.execute("update reviews set delivered=0 where period=?", (period,))
-                db.commit()
-            raise
-        db.execute("update reviews set delivered=? where period=?", (int(response.get("delivered",0)>0),period))
+        response = post("http://assistant:8000/api/v2/notifications/submit",
+                        os.environ["GYM_OUTBOX_TOKEN"], {"period": period})
+        if response.get("queued") is True:
+            db.execute("update reviews set delivered=1 where period=?", (period,))
+
 
 
 def run_scheduler(path):
@@ -197,3 +190,30 @@ def goals(events, now):
     return {"goals":[{"id":"weekly-attendance","source":"gym","title":"Weekly gym attendance",
                       "target":current["weekly_target"],"completed":week["workouts"],
                       "starts_at":monday.isoformat(),"ends_at":(monday+dt.timedelta(days=7)).isoformat()}]}
+
+
+def attendance(events):
+    """Minimal, correction-aware projection for NOVA, without exercise details."""
+    starts = {}
+    finished = set()
+    sets = {}
+    for event in events:
+        kind = event["kind"]
+        if kind == "start":
+            starts[event["session"]] = event["at"]
+        elif kind == "finish":
+            finished.add(event["session"])
+        elif kind == "set":
+            sets[event["id"]] = event.copy()
+        elif kind == "undo":
+            sets.pop(event["target"], None)
+        elif kind == "correct" and event["target"] in sets:
+            entry = sets[event["target"]]
+            for key in ("reps","warm"):
+                if key in event:
+                    entry[key] = event[key]
+    valid = {e["session"] for e in sets.values() if e["reps"]>0 and not e["warm"]}
+    return {"revision":len(events),
+            "targets":[{k:e[k] for k in ("id","target","at")} for e in events if e["kind"]=="goal"],
+            "sessions":[{"id":key,"at":at,"eligible":key in valid}
+        for key,at in starts.items() if key in finished]}

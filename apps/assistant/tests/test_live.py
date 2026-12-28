@@ -47,6 +47,7 @@ class FakeSideband:
 
 @pytest.fixture
 def fake(monkeypatch):
+    devices.enroll("phone", ["*"])
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     config.settings.cache_clear()
     monkeypatch.setattr(live, "TURN_GAP_S", 0.05)
@@ -76,7 +77,7 @@ def test_start_sends_bootstrap_and_scoped_tools(fake):
     async def run():
         out = await live.start(PHONE, OFFER)
         payload = fake.created["payload"]["session"]
-        assert payload["model"] == "gpt-live-1"
+        assert payload["model"] == "gpt-live-1.2"
         assert payload["audio"]["output"]["voice"] == nova_config.load()["voice"]
         backend = payload["delegation"]["responses"]
         assert backend["model"] == "gpt-6-luna" and backend["parallel_tool_calls"] is False
@@ -145,6 +146,10 @@ def test_transcript_tools_usage_and_close(fake):
 
 
 def test_spoken_yes_settles_approval_once(fake, monkeypatch):
+    from app import approvals
+    async def reply_decision(text, pending):
+        return "approve"
+    monkeypatch.setattr(approvals, "interpret", reply_decision)
     submitted = []
 
     async def submit_change(job_id, prompt):
@@ -204,10 +209,136 @@ def test_over_budget_refuses_new_sessions(fake, monkeypatch):
 
 def test_live_endpoints_require_voice_scope(fake):
     _, scoped = devices.enroll("tv", ["theology.*"])
-    _, phone = devices.enroll("phone", ["*"])
+    _, phone = devices.enroll("api-phone", ["*"])
     with TestClient(main.app) as c:
         assert c.post("/api/live/start", json={"sdp": OFFER}).status_code == 401
         assert c.post("/api/live/start", json={"sdp": OFFER}, headers={"X-Assistant-Token": scoped}).status_code == 403
         assert c.post("/api/live/start", json={"sdp": "nonsense-sdp"}, headers={"X-Assistant-Token": phone}).status_code == 422
         r = c.get("/api/usage", headers={"X-Assistant-Token": phone})
         assert r.status_code == 200 and r.json()["budget"]["limit_usd"] == 40
+
+
+def test_phase_three_live_resume_payload(fake):
+    from app import migrations, threads
+    migrations.apply()
+    key = threads.select(PHONE)
+    sid = sessions.create("live", PHONE.id, thread=key)
+    sessions.add_turn(sid,"user","My drone is called Indigo")
+    sessions.end(sid,"closed")
+
+    async def run():
+        out = await live.start(PHONE, OFFER)
+        payload = fake.created["payload"]["session"]
+        assert out["thread_id"] == key
+        for target in (payload,payload["delegation"]["responses"]):
+            assert "My drone is called Indigo" in target["instructions"]
+            assert "pending" in target["instructions"]
+        await live.end(out["conversation_id"], PHONE)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("explicit_phrase,playback_event,client", [
+    (False, True, False), (True, True, False), (True, False, False),
+    (True, True, True), (True, False, True)])
+def test_checkin_opening_starts_once_after_voice_connects(fake, monkeypatch, explicit_phrase, playback_event, client):
+    monkeypatch.setenv("NOVA_CLIENT_DELEGATION", PHONE.id if client else "")
+    monkeypatch.setattr(live, "FINAL_REPLY_GRACE_S", 0.05)
+    from datetime import UTC, datetime, timedelta
+
+    from app import automations, invitations, migrations, notifications
+
+    migrations.apply()
+    due = datetime.now(UTC) + timedelta(minutes=15)
+    card = "a" * 32
+    with automations.connection(transaction=True) as db:
+        notifications.schema(db)
+        automations.insert(db, "test-invite", None, due, "Planning", "Review the weekend plan", "conversation")
+        invitations.submitted(db, "test-invite", PHONE.id, due.timestamp() - 900)
+        db.execute("INSERT INTO reminder_cards(id,event,device,expires) VALUES(?,?,?,?)",
+                   (card, "test-invite", PHONE.id, due.timestamp()))
+
+    async def run():
+        out = await live.start(PHONE, OFFER, checkin=notifications.card(card, PHONE))
+        payload = fake.created["payload"]["session"]
+        prompts = [payload["instructions"]]
+        if client:
+            assert payload["delegation"]["type"] == "client"
+        else:
+            prompts.append(payload["delegation"]["responses"]["instructions"])
+        for prompt in prompts:
+            assert "say why NOVA sent this check-in" in prompt
+            assert "Review the weekend plan" in prompt
+        assert out["checkin_opening"]
+        assert "response.create" not in fake.sent_types()
+        assert await live.open_checkin(out["conversation_id"], PHONE)
+        assert not await live.open_checkin(out["conversation_id"], PHONE)
+        assert fake.sent_types().count("response.create") == (0 if client else 1)
+        session = live._ACTIVE[out["conversation_id"]]
+        if explicit_phrase:
+            await session._delta("user","Please mark the check-in as complete.")
+            await session._flush()
+            assert notifications.card(card, PHONE)["state"] == "completed"
+        else:
+            await session._tool({"name":"change_schedule","call_id":"complete",
+                                 "arguments":'{"action":"complete","id":"test-invite"}'})
+        assert session.close_at is not None
+        assert live.status(out["conversation_id"])["checkin_finishing"]
+        assert not live.status(out["conversation_id"])["checkin_replied"]
+        assert not session.closing
+        await session.handle({"type":"session.output_transcript.delta","delta":"Mark this check-in complete?"})
+        await session.handle({"type":"output_audio_buffer.stopped"})
+        assert not session.final_reply and not session.closing
+        await session._flush()
+        fake.push({"type":"session.output_transcript.delta","delta":"Done, check-in complete."})
+        if playback_event:
+            fake.push({"type":"output_audio_buffer.stopped"})
+        await _settle(lambda: session.finished.is_set())
+        assert sessions.get(out["conversation_id"])["end_reason"] == "checkin_completed"
+        assert sessions.turns(out["conversation_id"])[-1]["text"] == "Done, check-in complete."
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("words", ["Please close this chat.", "That's all I needed, thanks."])
+def test_close_after_playback(fake, words):
+    async def run():
+        conv = (await live.start(PHONE, OFFER))["conversation_id"]
+        session = live._ACTIVE[conv]
+        await session.attached.wait()
+        await session._delta("user", words)
+        await session._flush()
+        if words.startswith("That"):
+            assert session.close_at is None
+            await session._tool({"name":"close_session","call_id":"closing","arguments":"{}"})
+        assert session.close_at
+        await session.handle({"type":"output_audio_buffer.started"})
+        await session._delta("assistant","Goodbye.")
+        await session._flush()
+        session.close_at = 0
+        await asyncio.sleep(.04)
+        assert not session.closing
+        await session.handle({"type":"session.output_transcript.delta","delta":" Take care."})
+        await session.handle({"type":"output_audio_buffer.stopped"})
+        await _settle(session.finished.is_set)
+        assert sessions.get(conv)["end_reason"] == "assistant_closed"
+        assert fake.sent_types().count("session.close") == 1
+    asyncio.run(run())
+
+
+def test_close_requires_clear_intent_and_respects_interruption(fake):
+    async def run():
+        conv = (await live.start(PHONE, OFFER))["conversation_id"]
+        session = live._ACTIVE[conv]
+        await session.attached.wait()
+        for words in ["Thanks!", "Don't close this chat", "Bye, wait a second", "What does goodbye mean?"]:
+            await session._delta("user", words)
+            await session._flush()
+            await session._tool({"name":"close_session","arguments":"{}"})
+            assert session.close_at is None
+        await session._delta("user","Goodbye")
+        await session._flush()
+        assert session.close_at
+        await session.handle({"type":"input_audio_buffer.speech_started"})
+        assert session.close_at is None
+        await live.end(conv,PHONE)
+    asyncio.run(run())

@@ -20,6 +20,7 @@ PATH = "nova-config.yaml"
 HEADER = "# Nova behavior settings. Unset keys use deployment defaults.\n"
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 VOICES = ("alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar")
+CHECKIN = ("off", "preview", "on")
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "off")
 
 SCHEMA: dict[str, dict[str, Any]] = {
@@ -29,11 +30,22 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "planner_timeout_seconds": {"default": 45, "kind": "integer", "bounds": (10, 120), "about": "Maximum wait for a planning model response."},
     "focus_freshness_hours": {"default": 24, "kind": "integer", "bounds": (1, 48), "about": "Maximum age of a phone Focus report before holding pushes."},
     "reminder_expiry_minutes": {"default": 120, "kind": "integer", "bounds": (5, 720), "about": "How long an undelivered personal reminder stays relevant."},
-    "homework_push_app": {"default": "homework", "env": "NOVA_HOMEWORK_PUSH_APP", "kind": "choice", "choices": ("homework", "nova"), "about": "Home Screen app that receives homework reminders."},
+    "homework_check_times": {"default": "18:15,20:00,22:00,23:00", "kind": "times", "about": "Daily local homework checks, comma-separated HH:MM. Set before daily planning."},
     "daily_planner_time": {"default": "08:00", "kind": "time", "about": "When the daily plan is prepared (HH:MM, 24-hour)."},
     "planning_window_start": {"default": "09:00", "kind": "time", "about": "Preferred time for planning conversations."},
     "weekly_review_day": {"default": "off", "kind": "choice", "choices": DAYS, "about": "Day for an optional weekly review, or off."},
     "weekly_review_time": {"default": "18:00", "kind": "time", "about": "Time of the weekly review."},
+    "morning_checkin": {"default": "preview", "kind": "choice", "choices": CHECKIN, "about": "Morning check of the day and goals. preview decides without notifying."},
+    "morning_checkin_time": {"default": "08:00", "kind": "time", "about": "Local time of the morning check."},
+    "weekly_checkin": {"default": "preview", "kind": "choice", "choices": CHECKIN, "about": "Weekly review invitation, placed in free weekend time."},
+    "weekly_checkin_day": {"default": "saturday", "kind": "choice", "choices": DAYS[:-1], "about": "First day the weekly review can be offered."},
+    "weekly_checkin_time": {"default": "10:00", "kind": "time", "about": "Local time the weekly review is first considered."},
+    "evening_checkin": {"default": "preview", "kind": "choice", "choices": CHECKIN, "about": "Evening check for useful follow-up."},
+    "evening_checkin_time": {"default": "23:00", "kind": "time", "about": "Local time of the evening check."},
+    "adaptive_checkin": {"default": "preview", "kind": "choice", "choices": CHECKIN, "about": "Daytime check after a meaningful change to plans or goals."},
+    "checkin_expiry_minutes": {"default": 240, "kind": "integer", "bounds": (30, 720), "about": "How long a daily check-in stays relevant."},
+    "checkin_followup_minutes": {"default": 180, "kind": "integer", "bounds": (30, 1440), "about": "Wait before a weekly review nudge."},
+    "checkin_followup_limit": {"default": 2, "kind": "integer", "bounds": (0, 2), "about": "Maximum weekly review nudges."},
     "voice": {"default": "marin", "kind": "choice", "choices": VOICES, "about": "Nova's speaking voice for new live sessions."},
 }
 
@@ -53,6 +65,11 @@ def _validate(key: str, value: Any) -> str | int:
             ZoneInfo(value)
         except (ValueError, ZoneInfoNotFoundError) as exc:
             raise ValueError(f"{key} must be a valid IANA timezone") from exc
+    if spec["kind"] == "times":
+        slots = [v.strip() for v in value.split(",")]
+        if len(slots) > 8 or slots != sorted(set(slots)) or not all(_TIME.fullmatch(v) for v in slots):
+            raise ValueError("Use up to eight distinct HH:MM times in ascending order")
+        return ",".join(slots)
     if spec["kind"] == "time" and not _TIME.match(value):
         raise ValueError(f"{key} must be HH:MM in 24-hour time")
     if spec["kind"] == "choice" and value not in spec["choices"]:

@@ -6,6 +6,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from .config import settings
+from . import audit
 
 
 def _client() -> AsyncOpenAI:
@@ -20,10 +21,10 @@ async def transcribe(audio: bytes, filename: str = "audio.webm") -> str:
     client = _client()
     file_obj = io.BytesIO(audio)
     file_obj.name = filename
-    result = await client.audio.transcriptions.create(
+    result = await audit.measured("transcription", cfg["stt_model"], client.audio.transcriptions.create(
         model=cfg["stt_model"],
         file=file_obj,
-    )
+    ))
     return (result.text or "").strip()
 
 
@@ -53,6 +54,7 @@ async def respond(
     instructions: str,
     input_list: list[Any],
     tools: list[dict[str, Any]],
+    stream_to=None, strong=False,
 ) -> Any:
     """Same Responses API path the finance consultant uses (gpt-5.4). tools are Responses function tools."""
     cfg = settings()
@@ -66,7 +68,22 @@ async def respond(
     effort = cfg.get("llm_reasoning") or "medium"
     if effort != "none":
         kwargs["reasoning"] = {"effort": effort}
-    return await client.responses.create(**kwargs)
+    if stream_to:
+        from . import routing
+
+        async def stream(model):
+            options = dict(kwargs, model=model, max_output_tokens=4096)
+            async with client.with_options(max_retries=0).responses.stream(**options) as events:
+                async for event in events:
+                    if event.type == "response.output_text.delta":
+                        await stream_to({"type": "delta", "text": event.delta})
+                final = await events.get_final_response()
+                if final.status != "completed":
+                    raise ValueError("Incomplete response")
+                return final
+
+        return await routing.run("text", stream, strong=strong, size=len(str(kwargs).encode()) + 4096)
+    return await audit.measured("reasoning", cfg["llm_model"], client.responses.create(**kwargs))
 
 
 async def synthesize(text: str) -> bytes:
@@ -74,19 +91,19 @@ async def synthesize(text: str) -> bytes:
     client = _client()
     # Prefer newer TTS; fall back to tts-1 if the mini model isn't available.
     try:
-        resp = await client.audio.speech.create(
+        resp = await audit.measured("speech", cfg["tts_model"], client.audio.speech.create(
             model=cfg["tts_model"],
             voice=cfg["tts_voice"],
             input=text,
             response_format="mp3",
-        )
+        ))
     except Exception:
-        resp = await client.audio.speech.create(
+        resp = await audit.measured("speech_fallback", "tts-1", client.audio.speech.create(
             model="tts-1",
             voice=cfg["tts_voice"] if cfg["tts_voice"] in {
                 "alloy", "echo", "fable", "onyx", "nova", "shimmer"
             } else "alloy",
             input=text,
             response_format="mp3",
-        )
+        ))
     return resp.content

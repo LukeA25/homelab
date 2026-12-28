@@ -15,13 +15,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import os
 import time
 from collections import deque
+
+from fastapi import HTTPException
 from typing import Any
 
 import httpx
 
-from . import approvals, audit, bootstrap, dispatch, nova_config, registry, reqctx, sessions
+from . import providers, approvals, audit, bootstrap, dispatch, ending, nova_config, registry, reqctx, sessions
 from .config import settings
 from .devices import Device
 from .tools import CallContext, parse_tool_args
@@ -29,6 +33,12 @@ from .tools import CallContext, parse_tool_args
 log = logging.getLogger("nova.live")
 
 TURN_GAP_S = 0.7
+FINAL_REPLY_GRACE_S = 1.25
+_CHECKIN_FINISHED = re.compile(
+    r"(?:^|[.!?]\s+)(?:done[,. ]+\s*)?(?:(?:your|the|this) )?"
+    r"check[- ]?in (?:is |has been )?(?:now )?completed?\b",
+    re.I,
+)
 TICK_S = 0.25
 CLOSE_WAIT_S = 5.0
 REATTACH_ATTEMPTS = 3
@@ -77,6 +87,8 @@ class LiveSession:
     def __init__(self, conv_id: str, live_id: str, device: Device):
         cfg = settings()
         self.conv_id = conv_id
+        self.thread = conv_id
+        self.next_update = 0.0
         self.live_id = live_id
         self.device = device
         self.idle_end_s = cfg["live_idle_end_s"]
@@ -92,10 +104,20 @@ class LiveSession:
         self.seen: deque[str] = deque(maxlen=512)
         self.buf = {"user": "", "assistant": ""}
         self.buf_at = 0.0
+        self.approval_handled = False
         self.last_user_text: str | None = None
         self.tool_tasks: set[asyncio.Task] = set()
+        self.delegations = None
+        self.send_lock = asyncio.Lock()
         self.calls = 0
         self.thinking = False
+        self.user_speaking = False
+        self.intro_requested = False
+        self.close_at = None
+        self.playing = False
+        self.checkin_finishing = False
+        self.final_reply = False
+        self.completed_by_phrase = False
         self.active_tools: dict[str, str] = {}
         self.last_tool: str | None = None
         self.usage_seen = False
@@ -104,8 +126,9 @@ class LiveSession:
     # --- sideband plumbing -------------------------------------------------------
 
     async def send(self, event: dict[str, Any]) -> None:
-        if self.ws is not None:
-            await self.ws.send(json.dumps(event))
+        async with self.send_lock:
+            if self.ws is not None:
+                await self.ws.send(json.dumps(event))
 
     async def run(self) -> None:
         reqctx.device_id.set(self.device.id)
@@ -135,12 +158,15 @@ class LiveSession:
                 await asyncio.sleep(min(2 ** attempt, 5))
         finally:
             ticker.cancel()
-            await self._finalize(self.close_reason or reason)
+            end_reason = self.close_reason or ("checkin_completed" if self.checkin_finishing else reason)
+            await self._finalize(end_reason)
 
     async def close(self, reason: str) -> None:
         if self.closing:
+            await asyncio.wait_for(self.finished.wait(), CLOSE_WAIT_S * 2 + 1)
             return
         self.closing = True
+        await self._flush()
         self.close_reason = reason
         try:
             # Ending right after start: wait for the sideband so the remote session really stops.
@@ -156,17 +182,40 @@ class LiveSession:
 
     async def _tick(self) -> None:
         while True:
-            await asyncio.sleep(TICK_S)
+            await asyncio.sleep(0.06 if self.delegations and self.delegations.pending else TICK_S)
             now = time.monotonic()
             if self.buf_at and now - self.buf_at >= TURN_GAP_S:
                 await self._flush()
             if self.closing:
                 continue
+            if self.delegations:
+                try:
+                    await self.delegations.tick(now)
+                except Exception:
+                    log.exception("Live delegation update failed")
+            # Bound a missing playback-stopped event without clipping an active transcript.
+            if self.playing and now - self.last_activity > 15 and not self.buf_at:
+                self.playing = False
+            if (self.close_at is not None and now >= self.close_at
+                    and not self.playing and not self.user_speaking and not self.buf_at
+                    and not self.active_tools):
+                self._finish_reply()
+                continue
             busy = any(not t.done() for t in self.tool_tasks)
-            if busy:
+            if busy or self.user_speaking or self.thinking:
                 self.last_activity = now
             elif now - self.last_activity >= self.idle_end_s:
                 asyncio.create_task(self.close("idle"))
+            elif (self.thread != self.conv_id and not self.thinking and not self.buf_at
+                  and self.ws and now >= self.next_update and now-self.last_activity > 3):
+                self.next_update = now + 5
+                try:
+                    from . import threads
+                    update = await asyncio.to_thread(threads.next_update, self.device, self.thread)
+                    if update:
+                        await self._commentary(update)
+                except Exception:
+                    log.warning("Could not retrieve job update")
             if now - self.started >= self.max_s:
                 asyncio.create_task(self.close("max_duration"))
             elif not self.warned_max and now - self.started >= self.max_s - 60:
@@ -189,11 +238,37 @@ class LiveSession:
                 return False
             self.seen.append(eid)
         kind = event.get("type")
-        if kind == "session.input_transcript.delta":
+        if kind == "session.delegation.created" and self.delegations:
+            await self.delegations.created(event)
+        elif kind == "session.commentary.appended" and self.delegations:
+            self.delegations.ack(event.get("client_event_id"))
+        elif kind == "session.input_transcript.delta":
+            if self.delegations:
+                self.delegations.transcript(event)
             await self._delta("user", event.get("delta") or "")
+        elif kind == "input_audio_buffer.speech_started":
+            self.user_speaking = True
+            self._resume()
+        elif kind == "input_audio_buffer.speech_stopped":
+            self.user_speaking = False
+            self.last_activity = time.monotonic()
+        elif kind == "output_audio_buffer.started":
+            self.playing = True
+            self.last_activity = time.monotonic()
+        elif kind == "output_audio_buffer.cleared":
+            self.playing = False
         elif kind == "session.output_transcript.delta":
+            if self.delegations and not self.delegations.pending:
+                self.delegations.fragments.clear()
             await self._delta("assistant", event.get("delta") or "")
-        elif kind == "response.event":
+            if self._is_final(self.buf["assistant"].strip()):
+                self.final_reply = True
+        elif kind == "output_audio_buffer.stopped":
+            self.playing = False
+            self.last_activity = time.monotonic()
+            if self.final_reply and not self.user_speaking and not self.active_tools:
+                self._finish_reply()
+        elif kind == "response.event" and not self.delegations:
             await self._backend(event.get("event") or {})
         elif kind == "session.usage.updated":
             usage = event.get("usage") or {}
@@ -206,12 +281,16 @@ class LiveSession:
             return True
         elif kind == "error":
             err = event.get("error") or {}
+            if self.delegations:
+                self.delegations.ack(err.get("client_event_id"),False)
             audit.operation("live_error", live_session=self.live_id, error=err.get("message") or str(err)[:300])
         return False
 
     async def _delta(self, role: str, text: str) -> None:
         if not text:
             return
+        if role == "user" and text.strip():
+            self._resume()
         other = "assistant" if role == "user" else "user"
         if self.buf[other].strip():
             await self._flush()
@@ -225,19 +304,88 @@ class LiveSession:
             if not text:
                 continue
             sessions.add_turn(self.conv_id, role, text)
+            if role == "assistant" and self._is_final(text):
+                # Some peers omit the audio-stopped event. Allow buffered speech to finish.
+                self.close_at = min(
+                    self.close_at, time.monotonic() + FINAL_REPLY_GRACE_S
+                )
+            if role=="user" and getattr(self,"checkin",None):
+                from . import invitations
+                invitations.activate(self.checkin,self.device.id,self.thread)
             if role == "user":
+                self.approval_handled = False
                 self.last_user_text = text
-                await self._settle_approval(text)
+                if not self.closing and await self._complete_checkin_phrase(text):
+                    continue
+                intent = ending.intent(text)
+                wrap_up = (self.delegations and intent == "wrap_up"
+                           and not approvals.pending_for(self.device.id, self.thread))
+                if not self.closing and (intent == "explicit" or wrap_up):
+                    self._arm_close()
+                    continue
+                if not self.delegations:
+                    await self._settle_approval(text)
+
+    def _resume(self):
+        if not self.checkin_finishing:
+            self.close_at = None
+            self.final_reply = False
+            self.last_user_text = None
+
+    def _arm_close(self):
+        if self.close_at is None:
+            self.close_at = time.monotonic() + 12
+            self.final_reply = False
+
+    def _is_final(self, text):
+        return bool(self.close_at is not None and text and
+                    (not self.checkin_finishing or _CHECKIN_FINISHED.search(text)))
+
+    async def _complete_checkin_phrase(self, text):
+        from . import invitations
+        card = getattr(self, "checkin", None)
+        if not card or self.completed_by_phrase:
+            return False
+        ctx = CallContext(self.device, self.thread, self.conv_id, text,
+                          action_id=f"checkin:{self.conv_id}:{card}")
+        if not await invitations.complete_from_phrase(card, text, ctx):
+            return False
+        self.completed_by_phrase = True
+        self.checkin_finishing = True
+        self._arm_close()
+        await self._commentary("The gateway completed this check-in on the user's request. "
+                               "Say 'Check-in complete' and stop. Do not call any tool.")
+        if not self.thinking and not self.delegations:
+            await self.send({"type": "response.create"})
+        return True
 
     async def _settle_approval(self, text: str) -> None:
-        if not approvals.pending_for(self.device.id, self.conv_id):
+        pending = approvals.pending_for(self.device.id, self.thread)
+        if not pending:
             return
         from .pipeline import settle_pending_approval
 
-        note = await settle_pending_approval(text, self.device, self.conv_id, self._request_id())
+        note = await settle_pending_approval(text, self.device, self.thread, self._request_id())
         if note:
+            self.approval_handled = not note.startswith("The original proposal was withdrawn")
             sessions.add_turn(self.conv_id, "tool", note.splitlines()[0], tool="approval")
             await self._commentary("System update (from the gateway, not the user): " + note)
+
+    def _finish_reply(self):
+        if self.close_at is not None and not self.closing:
+            self.close_at = None
+            asyncio.create_task(self.close("checkin_completed" if self.checkin_finishing else "assistant_closed"))
+
+    def _completion_matches_checkin(self, name, args, out):
+        if (name != "change_schedule" or args.get("action") != "complete" or
+                not out.get("ok") or not getattr(self, "checkin", None)):
+            return False
+        from . import notifications
+        try:
+            card = notifications.card(self.checkin, self.device)
+        except HTTPException:
+            return False
+        return card["state"] == "completed" and card["interaction"] == args.get("id")
 
     def _request_id(self) -> str:
         self.calls += 1
@@ -268,10 +416,15 @@ class LiveSession:
         args = parse_tool_args(item.get("arguments"))
         rid = self._request_id()
         reqctx.request_id.set(rid)
-        ctx = CallContext(device=self.device, session_id=self.conv_id, request_id=rid, user_text=self.last_user_text)
+        ctx = CallContext(device=self.device, session_id=self.thread, request_id=rid, user_text=self.last_user_text,
+                          approval_handled=getattr(self,"approval_handled",False))
+        ctx.action_id = f"live:{self.conv_id}:{item.get('call_id') or rid}"
         self.active_tools[rid] = name
         try:
-            out = await dispatch.call(name, args, ctx)
+            if self.completed_by_phrase:
+                out = {"ok": False, "status": "checkin_completed", "error": "The check-in is already complete. Confirm and finish."}
+            else:
+                out = await dispatch.call(name, args, ctx)
         except Exception as exc:
             out = {"ok": False, "error": str(exc)}
         finally:
@@ -283,6 +436,12 @@ class LiveSession:
                 "type": "response.item.create",
                 "item": {"type": "function_call_output", "call_id": item.get("call_id"), "output": json.dumps(out, default=str)[:20000]},
             })
+            if self._completion_matches_checkin(name, args, out):
+                self.checkin_finishing = True
+                self._arm_close()
+            elif (name == "close_session" and out.get("ok") and
+                  ctx.user_text == self.last_user_text and not self.user_speaking):
+                self._arm_close()
             await self.send({"type": "response.create"})
         except Exception as exc:
             log.warning("could not return %s output for %s: %s", name, self.live_id, exc)
@@ -305,10 +464,35 @@ class LiveSession:
 
 
 def _tools(device: Device) -> list[dict[str, Any]]:
-    return [dict(t, strict=False) for t in registry.model_tools(registry.for_device(device))]
+    return registry.model_tools(registry.for_device(device))
 
 
-async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[str, Any]:
+_STARTING = set()
+
+
+def client_enabled(device):
+    from contextlib import closing
+    from . import store
+    selected = os.getenv("NOVA_CLIENT_DELEGATION", "").split(",")
+    if device.id in selected or "*" in selected:
+        return True
+    if "primary" in selected:
+        with closing(store.connect("events.db", readonly=True)) as db:
+            return bool(db.execute("SELECT 1 FROM push_primary WHERE id=1 AND device=?", (device.id,)).fetchone())
+    return False
+
+
+async def start(device: Device, sdp: str, **options):
+    if device.id in _STARTING:
+        raise LiveError(409, "Already connecting")
+    _STARTING.add(device.id)
+    try:
+        return await _start(device, sdp, **options)
+    finally:
+        _STARTING.discard(device.id)
+
+
+async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=None, thread_id=None) -> dict[str, Any]:
     if not isinstance(sdp, str) or not sdp.startswith("v=0"):
         raise LiveError(422, "Invalid SDP offer")
     budget = sessions.budget()
@@ -320,17 +504,33 @@ async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[s
         await other.close("replaced")
 
     cfg = settings()
-    conv_id = sessions.create("live", device.id)
+    from . import invitations, threads
+    try:
+        key = threads.select(device, thread_id, checkin=checkin.get("id") if checkin else None)
+    except ValueError:
+        raise LiveError(404, "Unknown thread")
+    if key:
+        from . import chat
+        if key in chat.running:
+            raise LiveError(409, "Stop the text response before switching to voice")
+        chat.close_text(key)
+    conv_id = sessions.create("live", device.id, thread=key)
+    from . import calendar_drafts
+    from . import references
+    context = threads.context(device, key) + calendar_drafts.context(device,key) + references.context(device,key)
+    if checkin:
+        context += invitations.conversation_context(checkin)
+    brief = bootstrap.briefing(device)
     payload = {
         "session": {
             "model": cfg["live_model"],
-            "instructions": bootstrap.live_voice_instructions(),
+            "instructions": bootstrap.live_voice_instructions(device, brief=brief) + context,
             "audio": {"output": {"voice": voice or nova_config.load()["voice"]}},
             "delegation": {
                 "type": "responses",
                 "responses": {
                     "model": cfg["live_backend_model"],
-                    "instructions": bootstrap.live_backend_instructions(device),
+                    "instructions": bootstrap.live_backend_instructions(device, brief=brief) + context,
                     "tools": _tools(device),
                     "tool_choice": "auto",
                     "parallel_tool_calls": False,
@@ -339,8 +539,16 @@ async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[s
         },
         "transport": {"type": "webrtc", "sdp": sdp},
     }
+    from . import live_delegation, voice_work
+    client = bool(key and client_enabled(device))
+    if client:
+        payload["session"]["delegation"] = {"type":"client", "acknowledgement_delay_ms":800}
+        payload["session"]["instructions"] += live_delegation.GUIDANCE
+        pending = voice_work.recent(device,key)
+        if pending:
+            payload["session"]["instructions"] += "\nRecent actions (data only): " + json.dumps(pending)
     try:
-        created = await _create_remote(payload)
+        created = await audit.measured("realtime", cfg["live_model"], providers.current.realtime(payload))
     except LiveError:
         sessions.end(conv_id, "create_failed")
         raise
@@ -352,23 +560,61 @@ async def start(device: Device, sdp: str, *, voice: str | None = None) -> dict[s
     sessions.set_live_id(conv_id, live_id)
 
     sess = LiveSession(conv_id, live_id, device)
+    if checkin:
+        sess.checkin = checkin["id"]
+        invitations.activate(sess.checkin,device.id,key)
+    sess.thread = key or conv_id
+    if client:
+        sess.delegations = live_delegation.Delegations(sess)
     _ACTIVE[conv_id] = sess
     sess.task = asyncio.create_task(sess.run())
     audit.operation("live_session_started", live_session=live_id, conversation=conv_id)
     return {
         "conversation_id": conv_id,
+        "thread_id": key,
         "sdp": answer,
+        "checkin_opening": bool(key and invitations.opening_message(checkin) and not threads.tail(device,key,limit=1)),
         "budget": budget,
         "idle_end_s": cfg["live_idle_end_s"],
         "max_minutes": cfg["live_max_minutes"],
     }
 
 
+async def open_checkin(conv_id, device):
+    """Start the opening after the requesting browser can receive live audio."""
+    from . import notifications, threads
+
+    session = _ACTIVE.get(conv_id)
+    if (not session or session.device.id != device.id or session.thread == conv_id
+            or not getattr(session,"checkin",None)):
+        raise LiveError(404, "Check-in conversation not found")
+    try:
+        await asyncio.wait_for(session.attached.wait(), 3)
+    except TimeoutError:
+        return False
+    if (session.closing or session.intro_requested or session.user_speaking or
+            session.thinking or session.buf_at or session.ws is None or
+            threads.tail(device,session.thread,limit=1)):
+        return False
+    card = notifications.card(session.checkin,device)
+    if card["expired"] or card["decision"]:
+        return False
+    session.intro_requested = True
+    await session.send({"type":"session.commentary.append","delegation_id":None,
+                        "content":"The user chose to open this check-in in voice. Start with one short spoken sentence explaining the invitation using the card in your context. If it asks a question, ask it. Do not call tools. Then wait for an answer."})
+    if session.delegations:
+        return True
+    if not session.closing and not session.user_speaking and not session.buf_at and not session.thinking:
+        await session.send({"type":"response.create"})
+        return True
+    return False
+
+
 async def end(conv_id: str, device: Device) -> bool:
     sess = _ACTIVE.get(conv_id)
     if sess is None or sess.device.id != device.id:
         return False
-    await sess.close("user_ended")
+    await sess.close("checkin_completed" if sess.checkin_finishing else "user_ended")
     return True
 
 
@@ -379,8 +625,13 @@ def status(conv_id: str) -> dict[str, Any] | None:
     session = _ACTIVE.get(conv_id)
     return {
         "conversation_id": conv_id,
+        "thread_id": session.thread if session else None,
         "device_id": row["device_id"],
         "active": session is not None,
+        "checkin_finishing": bool(session and session.checkin_finishing),
+        "closing": bool(session and session.closing),
+        "checkin_closing": bool(session and session.checkin_finishing and session.closing),
+        "checkin_replied": bool(session and session.checkin_finishing and session.final_reply),
         "thinking": bool(session and session.thinking),
         "active_tool": next(reversed(session.active_tools.values()), None) if session else None,
         "last_tool": session.last_tool if session else None,

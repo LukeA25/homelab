@@ -1,0 +1,49 @@
+# Reviewed NOVA topology for architecture visuals. Update it with AGENTS.md when services change.
+# Links read "from, to, what flows". Diagrams drawn from this source may not invent parts or links.
+nodes:
+  phone: {name: iPhone, role: "NOVA Home, voice and text"}
+  caddy: {name: Caddy, role: "HTTPS and routing"}
+  auth: {name: Sign-in, role: "Checks each device"}
+  gateway: {name: Gateway, role: "Conversations, tools and approvals"}
+  engine: {name: Engine, role: "Memory, planning, visuals and schedules"}
+  stores: {name: NOVA data, role: "SQLite conversations, memory and events"}
+  voice: {name: GPT-Live, role: "OpenAI speech model"}
+  models: {name: Reasoning models, role: "OpenAI text models"}
+  notify: {name: Notify, role: "Push delivery"}
+  worker: {name: Coding worker, role: "Approved code changes"}
+  ops: {name: Ops runner, role: "Approved container operations"}
+  calendar: {name: iCloud Calendar, role: "Events"}
+  homework: {name: Homework, role: "Assignments"}
+  gym: {name: Gym, role: "Workout journal"}
+  finance: {name: Finance, role: "Budget records"}
+  guitar: {name: Guitar, role: "Songs and playlists"}
+  learning: {name: Learning, role: "Study goals"}
+  home: {name: Home Assistant, role: "Lights and TV"}
+  dashboard: {name: Dashboard, role: "Home page and room controls"}
+links:
+  - [phone, caddy, "private HTTPS"]
+  - [caddy, auth, "checks sign-in"]
+  - [caddy, gateway, "requests"]
+  - [caddy, dashboard, "Home page"]
+  - [phone, voice, "live audio"]
+  - [voice, gateway, "delegated requests"]
+  - [gateway, models, "reasoning"]
+  - [gateway, stores, "reads and writes"]
+  - [engine, stores, "reads and writes"]
+  - [gateway, engine, "calendar changes and visual jobs"]
+  - [engine, models, "memory, planning and visuals"]
+  - [engine, calendar, "sync and edits"]
+  - [engine, homework, "due checks"]
+  - [engine, notify, "due notifications"]
+  - [notify, phone, "push"]
+  - [gateway, homework, "assignments"]
+  - [gateway, gym, "workouts"]
+  - [gateway, finance, "budget"]
+  - [gateway, guitar, "songs"]
+  - [gateway, learning, "goals"]
+  - [gateway, dashboard, "scenes, TV and budget summary"]
+  - [dashboard, home, "lights and TV"]
+  - [gateway, home, "lights and weather"]
+  - [gateway, worker, "approved code tasks"]
+  - [gateway, ops, "approved operations"]
+  - [worker, ops, "operation requests"]

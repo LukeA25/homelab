@@ -31,7 +31,7 @@ function EmptyInvestments() {
 }
 
 export function Investments() {
-  const { data, isLoading } = useInvestments();
+  const { data, isLoading, isError, refetch } = useInvestments();
 
   const donutItems = useMemo(
     () =>
@@ -45,6 +45,10 @@ export function Investments() {
 
   if (isLoading) {
     return <p className="text-sm text-ink-muted">Loading…</p>;
+  }
+
+  if (isError || !data) {
+    return <Card><span role="alert">Unable to load investments. <button onClick={() => void refetch()}>Try again</button></span></Card>;
   }
 
   const hasAccounts = (data?.accounts?.length ?? 0) > 0;
@@ -80,8 +84,8 @@ export function Investments() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid flex-1 grid-cols-2 gap-4 lg:grid-cols-4">
           <StatCard label="Portfolio value" value={money(data?.total_value)} />
-          <StatCard label="Accounts" value={String(data?.accounts.length ?? 0)} />
-          <StatCard label="Holdings" value={String(data?.holdings.length ?? 0)} />
+          <StatCard label="Accounts" value={String(data?.accounts?.length ?? 0)} />
+          <StatCard label="Holdings" value={String(data?.holdings?.length ?? 0)} />
           <StatCard
             label="Unrealized gain"
             value={gain != null ? money(gain) : "—"}
@@ -112,7 +116,7 @@ export function Investments() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline">
-                {data?.holdings.map((h) => {
+                {data?.holdings?.map((h) => {
                   const weight =
                     (data.total_value ?? 0) > 0
                       ? (h.value / (data.total_value ?? 1)) * 100
@@ -141,9 +145,9 @@ export function Investments() {
                         {h.account_mask ? ` ·••${h.account_mask}` : ""}
                       </td>
                       <td className="py-2.5 text-right tnum">
-                        {h.quantity.toLocaleString(undefined, {
+                        {h.quantity?.toLocaleString(undefined, {
                           maximumFractionDigits: 4,
-                        })}
+                        }) ?? "—"}
                       </td>
                       <td className="py-2.5 text-right tnum">
                         {h.price != null ? money(h.price) : "—"}
@@ -170,7 +174,7 @@ export function Investments() {
             <p className="text-sm text-ink-muted">No holdings to chart yet.</p>
           )}
           <ul className="mt-3 space-y-1.5">
-            {data?.allocation.slice(0, 6).map((a, i) => (
+            {data?.allocation?.slice(0, 6).map((a, i) => (
               <li
                 key={a.ticker || a.name}
                 className="flex items-center justify-between text-sm"
@@ -195,7 +199,7 @@ export function Investments() {
         <Card>
           <CardHeader title="Investment accounts" />
           <ul className="divide-y divide-hairline">
-            {data?.accounts.map((a) => (
+            {data?.accounts?.map((a) => (
               <li
                 key={a.id}
                 className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
@@ -219,13 +223,13 @@ export function Investments() {
 
         <Card>
           <CardHeader title="Recent activity" subtitle="Buys, sells, dividends, etc." />
-          {(data?.activity.length ?? 0) === 0 ? (
+          {(data?.activity?.length ?? 0) === 0 ? (
             <p className="text-sm text-ink-muted">
               No investment transactions yet. Refresh after connecting an account.
             </p>
           ) : (
             <ul className="divide-y divide-hairline">
-              {data?.activity.slice(0, 12).map((t) => (
+              {data?.activity?.slice(0, 12).map((t) => (
                 <li
                   key={t.id}
                   className="flex items-start justify-between gap-3 py-2.5 first:pt-0"

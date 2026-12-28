@@ -28,3 +28,17 @@ def test_late_planning_only_runs_current_slot():
     assert current["id"].endswith("2200")
     events.finish(current, 2, now.replace(minute=31))
     assert events.claim(now.replace(hour=23), "22:30")["id"].endswith("2300")
+
+
+def test_custom_daily_slots_are_frozen():
+    from app import nova_config
+    import pytest
+    with pytest.raises(ValueError):
+        nova_config.update("homework_check_times", "12:00,12:00", reason="test", evidence=None)
+    nova_config.update("homework_check_times", "12:00,15:30", reason="test", evidence=None)
+    now = datetime(2026, 11, 25, 12, tzinfo=ZoneInfo("America/Chicago"))
+    job = events.claim(now, "08:00")
+    assert job["id"].endswith("1200")
+    events.finish(job, 0, now)
+    nova_config.update("homework_check_times", "14:00", reason="test", evidence=None)
+    assert events.claim(now.replace(hour=14), "08:00") is None

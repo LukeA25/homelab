@@ -1,6 +1,8 @@
+import {reconcile} from './reconcile.mjs';
+class JournalConflict extends Error {}
 import {bodyMap,regionNames} from './body.mjs';
 import {DAY, available, coverage, fit, planMinutes, timing, weekPlan, progression, typicalRest, remainingPlan, adaptivePlan, learnedTiming} from './training.mjs';
-const rules = await (await fetch('/rules.json')).json();
+const rules = await (await fetch('./rules.json')).json();
 const main = document.querySelector('main');
 const status = document.querySelector('#sync');
 // A second tab must not race the first tab's persistent outbox.
@@ -18,9 +20,24 @@ if(navigator.locks){
 const baseTargets=structuredClone(rules.directTargets),baseIndirect=structuredClone(rules.indirectTargets);
 const storage = 'gym-journal-v1';
 let book = JSON.parse(localStorage.getItem(storage) || '{"events":[],"revision":0}');
-let tab = book.events.some(e=>e.kind==='start' && !book.events.some(f=>f.kind==='finish' && f.session===e.session))?'Train':'Home', routine = Object.keys(rules.templates)[0], minutes = '45', exercise = '';
+let tab = 'Train', routine = Object.keys(rules.templates)[0], minutes = '45', exercise = '';
 let coachReply=null, coachBusy=false, reports=[];
 let syncing = false, conflict = false;
+let centralGoal = null;
+async function refreshProgress(){
+  if(location.hostname!=='nova.home.arpa')return;
+  try {
+    const response=await fetch('../api/v2/gym-progress',{cache:'no-store',redirect:'error'});
+    if(!response.ok)return;
+    centralGoal=(await response.json()).goal;
+    const label=main.querySelector('.attendance strong');
+    if(label && centralGoal)label.textContent=attendanceLabel();
+  }catch{ /* Journal sync stays available offline. */ }
+}
+function attendanceLabel(){
+  return centralGoal.confirmed+' / '+centralGoal.target+(centralGoal.synced?'':' (last sync)');
+}
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date = time => new Date(time).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 const clock = ms => [Math.floor(Math.max(0,ms)/60000),String(Math.floor(Math.max(0,ms)/1000)%60).padStart(2,'0')].join(':');
@@ -45,33 +62,50 @@ async function sync(){
   if(syncing || conflict)return;
   syncing=true;
   try {
-    while(book.revision<book.events.length){
-      const result=await fetch('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:book.revision,event:book.events[book.revision]})});
-      if(result.status===409){
-        const remote=await (await fetch('/api/events')).json();
-        const pending=book.events.slice(book.revision);
-        const changed=remote.slice(book.revision);
-        const sessions=new Set(pending.map(e=>e.session));
-        const shared=new Set(['availability','template','goal','variant','increment']);
-        const overlaps=changed.some(e=>sessions.has(e.session) || pending.some(p=>p.kind===e.kind && (shared.has(e.kind)||e.kind==='start')));
-        if(changed.length && !overlaps){
-          book={events:[...remote,...pending],revision:remote.length};save();render();continue;
-        }
-        conflict=true;render();throw Error('Device conflict. Local entries retained.');
-      }
-      if(!result.ok){
-        if(result.status>=400 && result.status<500)throw Error('Sync rejected. Entries saved on this device. Check the server version.');
-        throw Error();
-      }
-      book.revision=(await result.json()).revision;save();
+    const response=await fetch('./api/events',{cache:'no-store'});
+    if(!response.ok)throw Error();
+    const remote=await response.json();
+    const {pending,rewritten,error}=reconcile(book,remote);
+    if(error)throw new JournalConflict(error);
+    const boundary=book.events.length;
+    if(rewritten || (pending.length && remote.length!==book.revision)){
+      const backup=storage+'-recovery';
+      if(!localStorage.getItem(backup))localStorage.setItem(backup,JSON.stringify(book));
     }
-    const remote=await (await fetch('/api/events')).json();
-    if(book.events.length===book.revision && remote.length>book.revision){
-      book={events:remote,revision:remote.length};save();render();
+    if(pending.length){
+      const batch=pending.length>1;
+      const payload=batch?{events:pending}:{event:pending[0]};
+      const result=await fetch(batch?'./api/events/recover':'./api/events',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...payload,revision:remote.length})
+      });
+      if(result.status===409){
+        status.textContent='Journal changed. Retrying…';
+        setTimeout(sync,1000);
+        return;
+      }
+      if([400,413,422].includes(result.status))throw new JournalConflict('The server could not apply these entries safely.');
+      if(!result.ok)throw Error();
+      if((await result.json()).revision!==remote.length+pending.length)throw Error();
+    }
+    // Entries recorded while the request was in flight still belong to the outbox.
+    if(rewritten || remote.length!==book.revision || pending.length){
+      const next={...book,events:[...remote,...pending,...book.events.slice(boundary)],revision:remote.length+pending.length};
+      localStorage.setItem(storage,JSON.stringify(next));
+      book=next;
+      if(rewritten || remote.length+pending.length!==boundary)render();
     }
     status.textContent='Saved to journal';
-  }catch(e){status.textContent=conflict||e.message.startsWith('Sync rejected')?e.message:'Offline · saved on device'}
-  finally{syncing=false}
+    if(!active())void refreshProgress();
+  }catch(e){
+    if(e instanceof JournalConflict){
+      conflict=e.message;
+      render();
+      status.textContent='Device conflict. Local entries retained.';
+    }else{
+      status.textContent=e.name==='QuotaExceededError'?'Storage full. Export your local journal.':'Offline · saved on device';
+    }
+  }finally{syncing=false}
   if(!conflict && status.textContent==='Saved to journal' && book.revision<book.events.length)sync();
 }
 const eventsOf = s => book.events.filter(e=>e.session===s.session);
@@ -147,7 +181,7 @@ function weeklyAttendance(history){
    const description=day.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})+', '+count+' completed';
    days+='<li class="'+(count?'trained':'')+'" '+(current?'aria-current="date"':'')+'><span class="visually-hidden">'+esc(description)+'</span><span aria-hidden="true">'+(current?'Today':esc(day.toLocaleDateString(undefined,{weekday:'short'})))+'</span><b aria-hidden="true">'+day.getDate()+'</b></li>';
  }
- return '<section class="attendance"><h1>This week</h1><p><strong>'+completed+' / '+(latest('goal')?.target||rules.weeklyTarget)+'</strong> workouts completed</p><ol aria-label="Weekly attendance">'+days+'</ol></section>';
+ return '<section class="attendance"><h1>This week</h1><p><strong>'+(centralGoal?attendanceLabel():completed+' / '+(latest('goal')?.target||rules.weeklyTarget))+'</strong> workouts completed</p><ol aria-label="Weekly attendance">'+days+'</ol></section>';
 }
 
 function workoutPreview(){
@@ -279,11 +313,12 @@ function render(){
    rules.indirectTargets[entry.name]=entry.indirect;
  }
  const s=active();
- document.querySelector('nav').innerHTML=['Home','Train','Body','Progress','Coach'].map(name=>'<button data-tab="'+name+'" '+(name===tab?'aria-current="page"':'')+'><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+navPaths[name]+'"></path></svg>'+name+'</button>').join('');
+ const home = '<a href="https://nova.home.arpa/"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+navPaths.Home+'"></path></svg>Home</a>';
+ document.querySelector('nav').innerHTML=home+['Train','Body','Progress','Coach'].map(name=>'<button data-tab="'+name+'" '+(name===tab?'aria-current="page"':'')+'><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+navPaths[name]+'"></path></svg>'+name+'</button>').join('');
  let html=s && tab!=='Train'?action('train','Return to workout',true):'';
  const history=finished().reverse();
  if(!Object.hasOwn(templates(),routine))routine=Object.keys(templates())[0];
- if(tab==='Home'||(tab==='Train'&&!s)){
+ if(tab==='Train'&&!s){
    if(!s)html+=workoutPreview();
    html+=weeklyAttendance(history);
    if(history.length)html+=row('Last session',history[0].routine+' / '+date(history[0].at));
@@ -361,7 +396,7 @@ function render(){
    html+=editor()+'<details><summary>Exercise variants</summary><p>Use a separate name for each machine or load convention. Future sets use the new mapping.</p><form id="variant"><label>Variant name<input name="name" maxlength="100" required></label><label>Direct muscles, comma separated<input name="direct" required></label><label>Indirect muscles, comma separated<input name="indirect"></label><label>Load convention<select name="unit">'+options(['Barbell total','Per hand','Machine display','Added load','Assistance','Bodyweight only'],'')+'</select></label><button>Save variant</button></form></details>';
    if(coachReply)html+='<p role="status">'+esc(coachReply.answer)+'</p>'+(coachReply.weekly_target?action('approve-goal','Apply weekly target of '+coachReply.weekly_target)+action('dismiss','Dismiss'):'');
  }
- if(conflict)html='<p role="alert">Another device saved changes. Export your journal before reconciling both copies.</p>'+action('export','Export local copy')+html;
+ if(conflict)html='<p role="alert">'+esc(conflict)+' Local entries are saved on this device.</p>'+action('export','Export local copy')+action('retry-sync','Retry sync')+html;
  if(tab==='Coach' && coachReply){
    const proposal=coachReply.routine_proposal;
    if(proposal)html+='<h2>'+esc(proposal.name)+'</h2>'+proposal.plan.map(x=>row(...x)).join('')+action('apply-template','Apply proposed routine')+action('dismiss','Dismiss proposal');
@@ -376,7 +411,7 @@ document.addEventListener('click',event=>{
  const button=event.target.closest('button');if(!button)return;
  if(button.dataset.tab){
    tab=button.dataset.tab;render();
-   if(tab==='Progress')fetch('/api/reviews').then(r=>r.ok?r.json():[]).then(items=>{reports=items;if(tab==='Progress' && !main.querySelector('details[open]'))render()}).catch(()=>{});
+   if(tab==='Progress')fetch('./api/reviews').then(r=>r.ok?r.json():[]).then(items=>{reports=items;if(tab==='Progress' && !main.querySelector('details[open]'))render()}).catch(()=>{});
    return;
  }
  if(button.dataset.adjust){
@@ -387,6 +422,7 @@ document.addEventListener('click',event=>{
    return;
  }
  const id=button.dataset.action,s=active();
+ if(id==='retry-sync'){conflict=false;render();sync();return}
  if(id==='export'){downloadJournal();return}
  if(id?.startsWith('choose-')&&!s){
    const slot=upcomingPlan().find(w=>w.at===Number(id.slice(7)));
@@ -400,7 +436,20 @@ document.addEventListener('click',event=>{
    coachReply=null;append('template',{...proposal,archived:false});
  }
  if(id==='approve-goal' && coachReply?.weekly_target){
-   const target=coachReply.weekly_target;coachReply=null;append('goal',{target});
+   const target=coachReply.weekly_target;
+   if(location.hostname==='nova.home.arpa'){
+     if(!centralGoal){status.textContent='Check your goal in NOVA Home first.';return}
+     const monday=new Date(centralGoal.last+'T12:00:00Z');
+     monday.setUTCDate(monday.getUTCDate()+1);
+     fetch('../api/v2/plan/change_plan',{method:'POST',redirect:'error',
+       headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+       body:JSON.stringify({action:'target',id:centralGoal.id,revision:centralGoal.revision,
+         target,day:monday.toISOString().slice(0,10)})}).then(response=>{
+       if(!response.ok)throw Error();
+       coachReply=null;render();status.textContent='Target updated for next week';
+       void refreshProgress();
+     }).catch(()=>{status.textContent='Check the latest target in NOVA Home.'});
+   }else{coachReply=null;append('goal',{target})}
  }
  if(id==='dismiss'){coachReply=null;render()}
  if(id?.startsWith('remove-window-') && confirm('Remove this training window?')){
@@ -472,7 +521,7 @@ document.addEventListener('submit',async event=>{
    if(coachBusy)return;
    coachBusy=true;render();
    try{
-     const response=await fetch('/api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:data.get('question')})});
+     const response=await fetch('./api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:data.get('question')})});
      if(!response.ok)throw Error();
      coachReply=await response.json();
    }catch{coachReply={answer:'Coach unavailable. Check the connection and coach configuration.'}}
@@ -562,7 +611,7 @@ async function liveAdvice(s,explicit){
  localStorage.setItem(key,JSON.stringify({stamp,at:Date.now()}));
  const session={routine:s.routine, remaining:sessionPlan(s),deadline:deadlineOf(s), sets:sets(s).map(({exercise,load,reps,warm})=>({exercise,load,reps,warm}))};
  try{
-   const response=await fetch('/api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:'Explain the current training tradeoff and suggest a session-only option using the supplied plan.',session})});
+   const response=await fetch('./api/coach',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:'Explain the current training tradeoff and suggest a session-only option using the supplied plan.',session})});
    if(!response.ok)throw Error();
    const answer=await response.json();
    if(active()?.id===s.id && eventsOf(s).at(-1)?.id===stamp)append('advice',{text:answer.answer});
@@ -571,4 +620,4 @@ async function liveAdvice(s,explicit){
 window.addEventListener('online',sync);
 window.addEventListener('storage',event=>{if(event.key===storage){book=JSON.parse(event.newValue);render()}});
 render();sync();setInterval(tick,1000);setInterval(sync,30000);
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

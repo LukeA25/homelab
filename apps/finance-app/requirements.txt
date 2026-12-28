@@ -1,6 +1,6 @@
 fastapi
 uvicorn[standard]
-plaid-python
+plaid-python==38.0.0
 python-dotenv
 requests
 sqlmodel

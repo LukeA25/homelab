@@ -15,7 +15,7 @@ function meter(context, stream) {
 }
 
 /** Connect the homepage to the gateway's existing WebRTC voice session. */
-export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
+export function createLiveVoice(audio, { onState, onCaption, onActivity, onSessionClosed }) {
   let active;
   let pendingOffer;
 
@@ -34,13 +34,23 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
     if (session.channel?.readyState === "open") {
       try { session.channel.send(JSON.stringify({ type: "session.close" })); } catch { /* Closing. */ }
     }
-    if (session.id) void endRemote(session.id);
+    const closed = session.id ? endRemote(session.id) : pendingOffer;
+    session.capture?.port.postMessage("cancel");
+    session.destination?.stream.getTracks().forEach(track => track.stop());
     session.peer?.close();
     void session.audioContext?.close().catch(() => {});
     session.stream?.getTracks().forEach(track => track.stop());
     audio.pause();
     audio.srcObject = null;
     onState("idle", message);
+    return closed;
+  }
+
+  function endSession(session, message, completed = false) {
+    if (active !== session) return;
+    const closeWindow = completed || Boolean(session.checkin);
+    stop(message);
+    if (closeWindow) onSessionClosed();
   }
 
   async function poll(session) {
@@ -59,7 +69,14 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
       const info = await response.json();
       if (active !== session) return;
       if (!info.active) {
-        stop(info.ended_reason === "idle" ? "Conversation ended after a quiet period." : "Conversation ended.");
+        const message = info.ended_reason === "checkin_completed" ? "Check-in complete."
+          : info.ended_reason === "idle" ? "Conversation ended after a quiet period." : "Conversation ended.";
+        endSession(session, message, ["idle", "assistant_closed", "checkin_completed"].includes(info.ended_reason));
+      } else if (info.closing && !session.novaSpeaking) {
+        endSession(session, "Conversation ended.", true);
+      } else if (info.checkin_closing ||
+                 (session.playbackFinished && info.checkin_finishing && info.checkin_replied)) {
+        endSession(session, "Check-in complete.", true);
       } else {
         onActivity(info);
       }
@@ -67,11 +84,26 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
     finally { session.polling = false; }
   }
 
+  function startCheckinOpening(session) {
+    if (active !== session || !session.checkinOpening || session.openingRequested ||
+        session.peer.connectionState !== "connected" || session.channel.readyState !== "open" ||
+        session.userSpeaking || session.hasSpoken) return;
+    session.openingRequested = true;
+    void fetch(`${sessionUrl(session.id)}/opening`, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
+  }
+
   async function negotiate(session, offer) {
+    const talk = globalThis.document?.getElementById("talk");
+    const checkin = talk?.dataset?.checkin;
+    const thread_id = talk?.dataset?.thread;
+    if (thread_id) delete talk.dataset.thread;
+    if (checkin) delete talk.dataset.checkin;
     const response = await fetch("/api/live/start", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ sdp: offer.sdp }),
+      body: JSON.stringify({ sdp: offer.sdp, checkin, thread_id }),
       redirect: "error",
       signal: AbortSignal.timeout(45000),
     });
@@ -89,7 +121,11 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
       return;
     }
     session.id = data.conversation_id;
+    session.thread = data.thread_id;
+    session.checkin = checkin;
+    session.checkinOpening = data.checkin_opening;
     await session.peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
+    startCheckinOpening(session);
     if (active === session) session.poll = setInterval(() => void poll(session), 1200);
   }
 
@@ -99,11 +135,17 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
       onState("idle", "Open NOVA over HTTPS in a browser with microphone access.");
       return;
     }
+    performance.mark("nova-tap");
     const session = { userSpeaking: false, novaSpeaking: false };
     try {
       const AudioContext = window.AudioContext ?? window.webkitAudioContext;
       session.audioContext = new AudioContext();
       void session.audioContext.resume().catch(() => {});
+      if (session.audioContext.audioWorklet && localStorage.getItem("nova-direct-audio") !== "1") {
+        session.loaded = session.audioContext.audioWorklet.addModule(
+          new URL("./capture.worklet.js", import.meta.url)
+        ).then(() => true, () => false);
+      }
     } catch { /* Voice events can drive the animation if metering is unavailable. */ }
     active = session;
     onState("connecting", "Connecting… Tap to cancel");
@@ -117,7 +159,23 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
+      performance.mark("nova-microphone");
       session.stream = stream;
+      let outgoing = stream;
+      if (await session.loaded) {
+        if (active !== session) return;
+        const context = session.audioContext;
+        try {
+          const capture = session.capture = new AudioWorkletNode(context, "nova-capture", {outputChannelCount:[1]});
+          const destination = session.destination = context.createMediaStreamDestination();
+          capture.port.onmessage = () => {
+            if (active === session) stop("Connection took too long to send your first words. Tap to retry.");
+          };
+          context.createMediaStreamSource(stream).connect(capture).connect(destination);
+          outgoing = destination.stream;
+        } catch { /* Keep the original direct microphone track on unsupported clients. */ }
+      }
+      if (active !== session) return;
       try { session.inputLevel = meter(session.audioContext, stream); } catch { /* Use speech events. */ }
       const peer = session.peer = new RTCPeerConnection();
       peer.ontrack = event => {
@@ -136,28 +194,56 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
         if (active !== session) return;
         clearTimeout(session.disconnectTimeout);
         if (peer.connectionState === "connected") {
+          performance.mark("nova-connected");
+          session.capture?.port.postMessage("connected");
           clearTimeout(session.connectTimeout);
+          startCheckinOpening(session);
           if (!audio.srcObject || !audio.paused) onState("live", "Live · Tap to end");
         } else if (peer.connectionState === "disconnected") {
           session.disconnectTimeout = setTimeout(() => stop("The voice connection dropped. Tap to retry."), 8000);
         } else if (["closed", "failed"].includes(peer.connectionState)) {
-          stop("The voice connection dropped. Tap to retry.");
+          endSession(session, "The voice connection dropped. Tap to retry.");
         }
       };
-      stream.getTracks().forEach(track => peer.addTrack(track, stream));
+      outgoing.getTracks().forEach(track => peer.addTrack(track, outgoing));
       session.channel = peer.createDataChannel("oai-events");
+      session.channel.onopen = () => startCheckinOpening(session);
       session.channel.onmessage = event => {
         if (active !== session) return;
         let message;
         try { message = JSON.parse(event.data); } catch { return; }
-        switch (message?.type) {
-          case "input_audio_buffer.speech_started": session.userSpeaking = true; break;
-          case "input_audio_buffer.speech_stopped": session.userSpeaking = false; break;
-          case "output_audio_buffer.started": session.novaSpeaking = true; break;
-          case "output_audio_buffer.cleared":
-          case "output_audio_buffer.stopped": session.novaSpeaking = false; break;
+        // Local, session-relative timing only. Never include captions or SDP.
+        if (["input_audio_buffer.speech_stopped", "session.delegation.created",
+             "session.commentary.appended", "output_audio_buffer.stopped",
+             "output_audio_buffer.cleared"].includes(message?.type)) {
+          performance.mark("nova-" + message.type, { detail: {
+            conversation: session.id, offset: message.offset_ms ?? message.end_ms,
+          } });
         }
-        if (message?.type === "session.closed") stop("Conversation ended. Tap to talk again.");
+        switch (message?.type) {
+          case "input_audio_buffer.speech_started":
+            session.hasSpoken = session.userSpeaking = true;
+            session.replyPlaybackStarted = session.playbackFinished = false;
+            break;
+          case "input_audio_buffer.speech_stopped": session.userSpeaking = false; break;
+          case "output_audio_buffer.started":
+            performance.mark("nova-speaking");
+            session.novaSpeaking = true;
+            session.replyPlaybackStarted = session.hasSpoken;
+            session.playbackFinished = false;
+            break;
+          case "output_audio_buffer.cleared":
+            session.novaSpeaking = false;
+            session.playbackFinished = false;
+            break;
+          case "output_audio_buffer.stopped":
+            session.novaSpeaking = false;
+            session.playbackFinished = session.replyPlaybackStarted;
+            session.replyPlaybackStarted = false;
+            if (session.checkin && session.id) void poll(session);
+            break;
+        }
+        if (message?.type === "session.closed") endSession(session, "Conversation ended.", true);
         if (message?.type === "session.input_transcript.delta") onCaption("user", message.delta);
         if (message?.type === "session.output_transcript.delta") onCaption("assistant", message.delta);
       };
@@ -188,5 +274,5 @@ export function createLiveVoice(audio, { onState, onCaption, onActivity }) {
     return { mode: "idle", level: 0 };
   }
 
-  return { start, stop, speech, resumeAudio: () => audio.play() };
+  return { start, stop, speech, current: () => ({id:active?.thread, checkin:active?.checkin}), resumeAudio: () => audio.play() };
 }

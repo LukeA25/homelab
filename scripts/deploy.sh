@@ -2,7 +2,7 @@
 # Deploy changed Docker Compose stacks after a git push.
 # Usage: deploy.sh <before-sha> <after-sha>
 #
-# Nova-critical stacks (MANUAL) are detected but never deployed here; the run
+# Only routine stacks can deploy here. For other matched stacks the run
 # lists them so they can be applied by hand after approval (see AGENTS.md).
 
 set -euo pipefail
@@ -25,6 +25,7 @@ declare -A TRIGGERS=(
   [guitar-app]="compose/guitar-app/ apps/guitar-app/"
   [theology-app]="compose/theology-app/ apps/theology-app/"
   [learning-app]="compose/learning-app/ apps/learning-app/"
+  [gym-app]="compose/gym-app/ apps/gym-app/"
   [homework-app]="compose/homework-app/ apps/homework-app/"
   [homeassistant]="compose/homeassistant/"
   [notify]="compose/notify/ apps/notify/"
@@ -35,11 +36,11 @@ declare -A TRIGGERS=(
   [ops-runner]="compose/ops-runner/ apps/ops-runner/"
 )
 
-# Never auto-deployed: they carry Nova's voice/control path or its approval channel.
-MANUAL=(caddy dashboard pihole assistant nova-auth ops-runner notify)
+# Default to manual for any new stack. Keep in sync with AGENTS.md and ops-runner.
+ROUTINE=(finance-app guitar-app theology-app homework-app learning-app jellyfin uptime-kuma nova-engine)
 
 # Built from source rather than pulled.
-BUILT=(dashboard finance-app guitar-app theology-app homework-app learning-app notify agent-worker nova-engine)
+BUILT=(finance-app guitar-app theology-app homework-app learning-app)
 
 contains() {
   local needle="$1"; shift
@@ -56,20 +57,25 @@ matches_stack() {
   return 1
 }
 
+hold_engine=false
 declare -a TO_DEPLOY=()
 declare -a SKIPPED=()
 
 if [[ "$BEFORE" == "0000000000000000000000000000000000000000" ]]; then
   echo "Initial push or unknown base commit — deploying all automatic stacks."
+  hold_engine=true
   CANDIDATES=("${!TRIGGERS[@]}")
 else
-  mapfile -t CHANGED < <(git diff --name-only "$BEFORE" "$AFTER")
-
-  if ((${#CHANGED[@]} == 0)); then
+  changes="$(git diff --name-only "$BEFORE" "$AFTER")"
+  if [[ -z "$changes" ]]; then
     echo "No changed files detected."
     exit 0
   fi
+  mapfile -t CHANGED <<< "$changes"
 
+  for file in "${CHANGED[@]}"; do
+    [[ "$file" == apps/assistant/* ]] && hold_engine=true
+  done
   CANDIDATES=()
   for stack in "${!TRIGGERS[@]}"; do
     for file in "${CHANGED[@]}"; do
@@ -82,10 +88,13 @@ else
 fi
 
 for stack in "${CANDIDATES[@]}"; do
-  if contains "$stack" "${MANUAL[@]}"; then
+  if [[ "$stack" == nova-engine && "$hold_engine" == true ]]; then
+    echo "Holding shared engine code for paired gateway release."
     SKIPPED+=("$stack")
-  else
+  elif contains "$stack" "${ROUTINE[@]}"; then
     TO_DEPLOY+=("$stack")
+  else
+    SKIPPED+=("$stack")
   fi
 done
 
@@ -96,7 +105,14 @@ deploy_stack() {
   echo "==> Deploying $stack ($dir)"
   cd "$REPO_ROOT/$dir"
 
-  if contains "$stack" "${BUILT[@]}"; then
+  if [[ "$stack" == nova-engine ]]; then
+    local image running tagged
+    image=$(docker compose config --images)
+    running=$(docker inspect --format '{{.Image}}' nova-engine)
+    tagged=$(docker image inspect --format '{{.Id}}' "$image")
+    [[ -n "$running" && "$running" == "$tagged" ]] || return 1
+    docker compose up -d --no-build --pull never
+  elif contains "$stack" "${BUILT[@]}"; then
     docker compose up -d --build --remove-orphans
   else
     docker compose pull --quiet 2>/dev/null || true
@@ -110,7 +126,7 @@ done
 
 if ((${#SKIPPED[@]} > 0)); then
   echo
-  echo "Nova-critical stacks changed but were NOT deployed (manual, approval required):"
+  echo "Stacks changed but were NOT deployed (manual, approval required):"
   printf '  %s\n' "${SKIPPED[@]}"
 fi
 

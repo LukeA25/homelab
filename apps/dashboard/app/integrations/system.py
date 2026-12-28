@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+from pathlib import Path
 import time
 from collections import deque
 from typing import Any
@@ -48,7 +49,7 @@ def _cpu_percent() -> float:
     return round(max(0.0, min(100.0, (1.0 - d_idle / d_total) * 100.0)), 1)
 
 
-def _mem() -> tuple[int, int]:
+def _mem() -> tuple[int, int, int, int]:
     info: dict[str, int] = {}
     with open("/proc/meminfo", "r", encoding="utf-8") as fh:
         for line in fh:
@@ -56,7 +57,28 @@ def _mem() -> tuple[int, int]:
             info[key] = int(rest.strip().split()[0]) * 1024  # kB -> bytes
     total = info.get("MemTotal", 0)
     avail = info.get("MemAvailable", info.get("MemFree", 0))
-    return max(0, total - avail), total
+    swap = info.get("SwapTotal", 0)
+    return max(0, total - avail), total, swap - info.get("SwapFree", 0), swap
+
+
+def _temperature():
+    for zone in Path("/sys/class/thermal").glob("thermal_zone*"):
+        try:
+            if (zone / "type").read_text().strip() in {"x86_pkg_temp", "cpu-thermal", "cpu_thermal"}:
+                return int((zone / "temp").read_text()) / 1000
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _network():
+    try:
+        rows = [line.split(":")[1].split() for line in Path("/proc/net/dev").read_text().splitlines()[2:]
+                if line.split(":")[0].strip() != "lo"]
+        return {"scope": "dashboard network namespace", "received_bytes": sum(int(r[0]) for r in rows),
+                "sent_bytes": sum(int(r[8]) for r in rows)}
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def _uptime_seconds() -> float:
@@ -68,15 +90,31 @@ def _uptime_seconds() -> float:
 
 
 def _snapshot(cpu_pct: float) -> dict[str, Any]:
-    mem_used, mem_total = _mem()
+    mem_used, mem_total, swap_used, swap_total = _mem()
     mem_pct = round(mem_used / mem_total * 100, 1) if mem_total else 0.0
     try:
         load1, load5, load15 = os.getloadavg()
     except (OSError, AttributeError):
         load1 = load5 = load15 = 0.0
     disk = shutil.disk_usage(DISK_PATH)
+    volumes = {"System SSD": {"total": disk.total, "used": disk.used, "free": disk.free}}
+    media_path = os.getenv("MEDIA_DISK_PATH")
+    if media_path:
+        try:
+            media = shutil.disk_usage(media_path)
+            volumes["Media hard drive"] = {"total": media.total, "used": media.used, "free": media.free}
+        except OSError:
+            volumes["Media hard drive"] = None
     return {
         "cpu_pct": cpu_pct,
+        "cpu_temperature_c": _temperature(),
+        "network": _network(),
+        "disk_free": disk.free,
+        "storage_volumes": volumes,
+        "swap_used": swap_used,
+        "swap_total": swap_total,
+        "pressure": {"cpu": cpu_pct >= 90, "memory": mem_pct >= 90,
+                     "storage": disk.free < disk.total * 0.1},
         "cpu_cores": os.cpu_count() or 1,
         "load": [round(load1, 2), round(load5, 2), round(load15, 2)],
         "mem_used": mem_used,
@@ -99,7 +137,7 @@ async def _sample_loop() -> None:
         try:
             cpu_pct = _cpu_percent()
             _cpu_history.append(cpu_pct)
-            mem_used, mem_total = _mem()
+            mem_used, mem_total, swap_used, swap_total = _mem()
             _mem_history.append(
                 round(mem_used / mem_total * 100, 1) if mem_total else 0.0
             )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -10,15 +11,19 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import approvals, audit, context_files, devices, dispatch, ha, last_turn, live, memory, pipeline, registry, reqctx, sessions, worker_client, nova_config
+from . import jobs, v2, approvals, audit, context_files, devices, dispatch, ha, last_turn, live, memory, pipeline, registry, reqctx, sessions, worker_client, nova_config
 from .monitoring import router as monitoring_router
 from .notifications import router as notification_router
 from .planning import router as planning_router
 from .auth import issue_ws_ticket, require, require_ws
+from . import chat, agenda, visual_routes, wake
 from .config import DEFAULT_LEGACY_TOKEN, settings
 from .devices import Device
 from .tools import CallContext
@@ -27,9 +32,29 @@ log = logging.getLogger("nova")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Nova gateway")
+app.include_router(chat.router)
+app.include_router(agenda.router)
+app.include_router(wake.router)
+app.include_router(v2.router)
 app.include_router(monitoring_router)
 app.include_router(notification_router)
 app.include_router(planning_router)
+app.include_router(visual_routes.router)
+
+
+@app.exception_handler(StarletteHTTPException)
+@app.exception_handler(RequestValidationError)
+async def api_error(request, exc):
+    invalid = isinstance(exc, RequestValidationError)
+    if not request.url.path.startswith("/api/v2/"):
+        handler = request_validation_exception_handler if invalid else http_exception_handler
+        return await handler(request, exc)
+    code = 422 if invalid else exc.status_code
+    status = {409: "conflict", 503: "unavailable"}.get(code, "failed")
+    error = v2.ActionError(code=f"http_{code}", message="Invalid request" if invalid else str(exc.detail),
+                           retryable=code == 503)
+    result = v2.ActionResult(status=status, request_id=reqctx.request_id.get(), error=error)
+    return JSONResponse(result.model_dump(), status_code=code)
 
 
 class TextTurn(BaseModel):
@@ -42,12 +67,19 @@ class Decision(BaseModel):
 
 
 class LiveOffer(BaseModel):
+    thread_id: str | None = Field(default=None, max_length=80)
+    checkin: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     sdp: str = Field(min_length=10, max_length=20000)
 
 
 @app.on_event("startup")
-def _startup() -> None:
-    registry.load()
+async def _startup() -> None:
+    from . import migrations
+    migrations.startup()
+    from .tools import HANDLERS
+    if set(registry.load()) != set(HANDLERS):
+        raise RuntimeError("Capability handler mismatch")
+    app.state.heartbeat = None
     context_files.ensure_seeded()
     closed = sessions.recover_open_live()
     if closed:
@@ -59,9 +91,24 @@ def _startup() -> None:
     elif token and devices.import_legacy(token, ["*"]):
         log.warning("Imported ASSISTANT_DEVICE_TOKEN as device %s; revoke it after enrolling devices", devices.LEGACY_ID)
 
+    if migrations.active():
+        from . import voice_work
+        app.state.voice_worker = asyncio.create_task(voice_work.supervisor())
+        chat.recover()
+        jobs.beat("gateway")
+        app.state.heartbeat = asyncio.create_task(jobs.heartbeat("gateway"))
+
 
 @app.on_event("shutdown")
 async def _shutdown() -> None:
+    if app.state.heartbeat:
+        app.state.voice_worker.cancel()
+        await asyncio.gather(app.state.voice_worker, return_exceptions=True)
+        app.state.heartbeat.cancel()
+        await asyncio.gather(app.state.heartbeat, return_exceptions=True)
+    for task in list(chat.running.values()):
+        task.cancel()
+    await asyncio.gather(*chat.running.values(), return_exceptions=True)
     await live.shutdown()
 
 
@@ -73,7 +120,9 @@ async def _correlate(request: Request, call_next):
     reqctx.session_id.set(None)
     response = await call_next(request)
     response.headers["X-Request-Id"] = rid
-    if not request.url.path.startswith(("/api/", "/ws/")):
+    if request.url.path.startswith("/api/v2/"):
+        response.headers["Cache-Control"] = "no-store"
+    elif not request.url.path.startswith(("/api/", "/ws/")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -120,7 +169,16 @@ async def ws_ticket(device: Device = Depends(require("nova.voice"))):
     return {"ticket": issue_ws_ticket(device), "expires_in": 60}
 
 
-async def _direct_action(kind: str, fn, *args: Any) -> Any:
+async def _direct_action(kind: str, fn, *args: Any, key: str | None = None) -> Any:
+    from . import migrations
+    device = reqctx.device_id.get()
+    receipt = "http:" + (key or reqctx.request_id.get()) if migrations.active() else None
+    if receipt:
+        saved = jobs.begin_request(device, receipt, approvals.digest(kind, args))
+        if saved is not None:
+            if "result" in saved:
+                return saved["result"]
+            raise HTTPException(409, "Request reused or outcome unconfirmed")
     try:
         result = await fn(*args)
     except ValueError as exc:
@@ -129,6 +187,8 @@ async def _direct_action(kind: str, fn, *args: Any) -> Any:
     except Exception as exc:
         audit.operation(kind, args=list(args), ok=False, error=str(exc))
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if receipt:
+        jobs.finish_request(device, receipt, {"result": result})
     audit.operation(kind, args=list(args), ok=True)
     return result
 
@@ -142,13 +202,15 @@ async def rooms(_: Device = Depends(require("home.lights"))):
 
 
 @app.post("/api/rooms/{room_id}")
-async def set_room(room_id: str, body: dict[str, Any], _: Device = Depends(require("home.lights"))):
-    return await _direct_action("http_set_room", ha.set_room, room_id, body)
+async def set_room(room_id: str, body: dict[str, Any], _: Device = Depends(require("home.lights")),
+                   idempotency_key: str | None = Header(None, min_length=1, max_length=128)):
+    return await _direct_action("http_set_room", ha.set_room, room_id, body, key=idempotency_key)
 
 
 @app.post("/api/scenes/{scene}")
-async def scene(scene: str, _: Device = Depends(require("home.scenes"))):
-    return await _direct_action("http_apply_scene", ha.apply_scene, scene)
+async def scene(scene: str, _: Device = Depends(require("home.scenes")),
+                idempotency_key: str | None = Header(None, min_length=1, max_length=128)):
+    return await _direct_action("http_apply_scene", ha.apply_scene, scene, key=idempotency_key)
 
 
 @app.post("/api/turn")
@@ -198,8 +260,23 @@ async def live_start(body: LiveOffer, request: Request, device: Device = Depends
     try:
         # Match Learning Grove's default live voice on NOVA Home.
         if request.url.hostname == "nova.home.arpa":
-            return await live.start(device, body.sdp, voice=nova_config.voice(home=True))
+            options = {"thread_id": body.thread_id} if body.thread_id else {}
+            if body.checkin:
+                from .notifications import card
+                current = await asyncio.to_thread(card, body.checkin, device)
+                if current["expired"] or current["decision"]:
+                    raise HTTPException(409, "Check-in closed")
+                return await live.start(device, body.sdp, **options, voice=nova_config.voice(home=True), checkin=current)
+            return await live.start(device, body.sdp, **options, voice=nova_config.voice(home=True))
         return await live.start(device, body.sdp)
+    except live.LiveError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@app.post("/api/live/{conversation_id}/opening")
+async def live_opening(conversation_id: str, device: Device = Depends(require("nova.voice", home_session=True))):
+    try:
+        return {"started": await live.open_checkin(conversation_id, device)}
     except live.LiveError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
@@ -246,8 +323,8 @@ async def get_last_turn_audio():
 
 
 @app.post("/api/session/clear")
-async def clear_session(_: Device = Depends(require()), header_session: str | None = Depends(_session)):
-    memory.clear(header_session)
+async def clear_session(device: Device = Depends(require()), header_session: str | None = Depends(_session)):
+    memory.clear(json.dumps([device.id, header_session]) if header_session else None)
     return {"ok": True, "session_id": header_session}
 
 
@@ -269,19 +346,22 @@ def _approval_public(a: dict[str, Any]) -> dict[str, Any]:
 async def list_approvals(device: Device = Depends(require())):
     items = [
         a for a in approvals.recent(limit=30)
-        if a["status"] == "pending" and (cap := registry.get(a["capability"])) and device.allows(cap.scope)
+        if a["device_id"] == device.id and a["status"] == "pending" and (cap := registry.get(a["capability"])) and device.allows(cap.scope)
     ]
     return {"approvals": [_approval_public(a) for a in items]}
 
 
-async def _decide(approval_id: str, decision: str, device: Device, session_id: str | None) -> dict[str, Any]:
+async def _decide(approval_id: str, decision: str, device: Device, session_id: str | None,
+                  expected: str | None = None) -> dict[str, Any]:
     row = approvals.get(approval_id)
-    if row is None:
+    if row is None or (expected and row["capability"] != expected):
         raise HTTPException(status_code=404, detail="Approval not found")
     cap = registry.get(row["capability"])
     if cap is None or not device.allows(cap.scope):
         audit.operation("auth_denied", approval_id=approval_id, scope=cap.scope if cap else None)
         raise HTTPException(status_code=403, detail="This device is not permitted to decide that")
+    if row["device_id"] != device.id:
+        raise HTTPException(status_code=404, detail="Approval not found")
     outcome = await dispatch.resolve_and_run(approval_id, decision, "ui", _ctx(device, session_id))
     if outcome.get("status") == "not_pending":
         current = approvals.get(approval_id) or {}
@@ -301,11 +381,13 @@ async def decide_approval(
 _JOB_STATUS = {"queued": "running", "running": "running", "done": "done", "error": "error", "timeout": "running"}
 
 
-async def _proposals() -> list[dict[str, Any]]:
-    rows = approvals.recent("propose_cursor_edit", limit=20)
+async def _proposals(device) -> list[dict[str, Any]]:
+    if not device.allows("worker.change"):
+        return []
+    rows = [r for r in approvals.recent("propose_cursor_edit", limit=20) if r["device_id"] == device.id]
     jobs: dict[str, dict[str, Any]] = {}
     worker_error = None
-    if any(r["status"] in ("approved", "executed", "failed") for r in rows):
+    if any(r["status"] in ("approved", "executed", "running", "failed") for r in rows):
         try:
             jobs = {j["id"]: j for j in await worker_client.list_jobs(limit=40)}
         except Exception as exc:
@@ -321,7 +403,9 @@ async def _proposals() -> list[dict[str, Any]]:
         elif r["status"] == "failed":
             item["status"] = "error"
             item["error"] = json.dumps(r["result"]) if r["result"] is not None else "Dispatch failed"
-        elif r["status"] in ("approved", "executed"):
+        elif r["status"] == "outcome_unknown":
+            item["status"] = "unknown"
+        elif r["status"] in ("approved", "executed", "running"):
             job = jobs.get(r["id"])
             if job:
                 item.update(
@@ -329,20 +413,20 @@ async def _proposals() -> list[dict[str, Any]]:
                     error=job.get("error"), progress=job.get("progress") or [],
                 )
             else:
-                item["status"] = "running"
+                item["status"] = "unknown"
                 item["progress"] = [f"Worker status unavailable: {worker_error}"] if worker_error else []
         out.append(item)
     return out
 
 
 @app.get("/api/cursor/proposals")
-async def cursor_proposals(_: Device = Depends(require("worker.status"))):
-    return {"proposals": await _proposals()}
+async def cursor_proposals(device: Device = Depends(require("worker.status"))):
+    return {"proposals": await _proposals(device)}
 
 
 @app.post("/api/cursor/proposals/{proposal_id}/confirm")
 async def cursor_confirm(proposal_id: str, device: Device = Depends(require("worker.change")), session_id: str | None = Depends(_session)):
-    outcome = await _decide(proposal_id, "yes", device, session_id)
+    outcome = await _decide(proposal_id, "yes", device, session_id, "propose_cursor_edit")
     if not outcome.get("ok"):
         raise HTTPException(status_code=502, detail=outcome.get("error") or "Could not start the coding agent")
     return {"id": proposal_id, "status": "running", "progress": ["Starting Cursor…"]}
@@ -350,7 +434,7 @@ async def cursor_confirm(proposal_id: str, device: Device = Depends(require("wor
 
 @app.post("/api/cursor/proposals/{proposal_id}/cancel")
 async def cursor_cancel(proposal_id: str, device: Device = Depends(require("worker.change")), session_id: str | None = Depends(_session)):
-    await _decide(proposal_id, "no", device, session_id)
+    await _decide(proposal_id, "no", device, session_id, "propose_cursor_edit")
     return {"id": proposal_id, "status": "cancelled"}
 
 

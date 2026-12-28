@@ -16,6 +16,8 @@ def run(coro):
 
 @pytest.fixture
 def calls(monkeypatch):
+    from app import devices
+    devices.enroll("phone", ["*"])
     seen = []
 
     def fake(name):
@@ -94,6 +96,8 @@ def test_invalid_args_rejected_before_approval(calls):
 def test_audit_redacts_secrets():
     audit.operation("test", args={"api_key": "sk-123", "nested": {"Authorization": "Bearer x"}, "ok": "fine"})
     rec = audit.read_recent()[-1]
+    assert "args" not in rec
+    rec = {"args": audit.sanitize({"api_key": "sk-123", "nested": {"Authorization": "Bearer x"}, "ok": "fine"})}
     assert rec["args"]["api_key"] == "[redacted]"
     assert rec["args"]["nested"]["Authorization"] == "[redacted]"
     assert rec["args"]["ok"] == "fine"

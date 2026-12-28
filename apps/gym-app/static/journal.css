@@ -79,8 +79,9 @@ summary {font-weight:650;min-height:46px}
 #log .set-field input {padding-inline:0}
 .body-map {background:#121d30;border-radius:1rem;width:100%;padding:1rem}
 nav {z-index:5;background:#101621;box-shadow:0 -5px 25px #0005;border-color:var(--line)}
-nav button, nav button[aria-current=page] {display:grid;justify-items:center;gap:.15rem;background:transparent;border:0;color:#aab5c8;font-size:.75rem;text-decoration:none}
+nav a, nav button, nav button[aria-current=page] {display:grid;justify-items:center;gap:.15rem;background:transparent;border:0;color:#aab5c8;font-size:.75rem;text-decoration:none}
 nav button[aria-current=page] {color:#93b6ff;background:#1b2b49;border-radius:.65rem}
+nav a {align-content:center;min-height:44px;padding:.35rem}
 nav svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 @media(min-width:760px) {
   main[data-page=Home] {display:flow-root}

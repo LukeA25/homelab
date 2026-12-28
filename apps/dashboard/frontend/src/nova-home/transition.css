@@ -205,6 +205,7 @@ body.nova-home-page {
     padding-top: calc(env(safe-area-inset-top) + clamp(8px, 1.8dvh, 17px));
     padding-bottom: max(env(safe-area-inset-bottom), 8px);
   }
+  .nova-home-page .home { overflow-y: auto; }
   .nova-home-page .brand img { width: clamp(30px, 4.7dvh, 40px); height: auto; aspect-ratio: 1; }
   .nova-home-page .talk { min-height: clamp(51px, 8dvh, 68px); margin-top: clamp(7px, 1.6dvh, 14px); padding-block: 6px; }
   .nova-home-page .home h2 { margin: clamp(7px, 2dvh, 18px) 0 clamp(4px, 1dvh, 8px); }
@@ -219,3 +220,101 @@ body.nova-home-page {
   .nova-home-page .caption { padding-block: 7px; }
   .nova-home-page .caption span { max-height: clamp(2.8em, 10dvh, 4.25em); }
 }
+
+.nova-home-page #nova-jobs { font-size: 14px; overflow-wrap: anywhere; }
+.nova-home-page .work-note:not(:empty) { margin-top: 14px; color: var(--mint); font-weight: 600; }
+.nova-home-page #nova-jobs summary { padding-block: 10px; cursor: pointer; }
+.nova-home-page .job-line { border-bottom: 1px solid var(--line); }
+.nova-home-page .job-line span { color: var(--amber); margin-left: 4px; }
+.nova-home-page .job-line small, .nova-home-page .job-history > summary { color: var(--muted); }
+.nova-home-page .job-line button { display: block; background: none; border: none; min-height: 44px; padding: 0; color: var(--amber); }
+
+.nova-home-page .nova-checkin {
+  margin: auto; padding: 22px; width: min(360px, 90vw); border-radius: 18px;
+  background: #101923; color: #f1f7ff; border: 1px solid #426077; overflow-wrap: anywhere;
+}
+.nova-home-page .nova-checkin::backdrop { background: rgb(0 5 10 / 75%); }
+.nova-home-page .nova-checkin p { margin: 12px 0; }
+.nova-home-page .nova-checkin button {
+  padding: 10px 14px; min-height: 44px; margin: 4px; border: 1px solid #61809b;
+  background: #1b3044; color: inherit; border-radius: 10px; cursor: pointer;
+}
+
+.conversation-bar, .conversation header, .conversation form {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.conversation-bar { margin-top: 8px; flex-wrap: wrap; }
+.conversation-bar button, .conversation button, #voice-visuals button, #voice-text {
+  background: #183c2d; border: 1px solid var(--line); border-radius: 12px;
+  color: var(--mint); min-height: 44px; padding: 6px 10px;
+}
+.conversation-bar button { flex: auto; }
+.conversation[open] {
+  margin: auto; width: min(96vw, 580px); height: min(90dvh, 780px);
+  border: 1px solid var(--line); background: #11271e; color: var(--ink);
+  border-radius: 20px; display: flex; flex-direction: column; gap: 12px;
+  padding: 18px; overflow-wrap: anywhere;
+}
+.conversation::backdrop { background: #03100ace; }
+.conversation section { flex: 1; overflow: auto; overscroll-behavior: contain; }
+.conversation input:not([type=checkbox]), .conversation select {
+  background: #102219; border: 1px solid var(--line); padding: 10px; border-radius: 10px;
+  font-size: 16px; min-width: 0; color: var(--ink);
+}
+.conversation form input { flex: 1; }
+.conversation p { white-space: pre-wrap; margin: 10px 0; padding: 10px; }
+.conversation .user { background: #214739; border-radius: 14px; margin-left: 14%; }
+.conversation small { display: block; color: var(--mint); }
+.conversation article { border-bottom: 1px solid var(--line); padding: 14px 0; }
+.conversation summary { cursor:pointer; color:var(--muted); padding:10px 0; }
+.conversation [role=alert] { color: var(--amber); }
+.conversation button:disabled { opacity: .5; }
+.planner fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.planner form { flex-wrap: wrap; margin: 10px 0; }
+.planner label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.planner input, .planner select, .planner label { max-width: 100%; }
+.planner button { margin: 3px 4px 3px 0; }
+.planner h3 { margin: 20px 0 8px; font-size: 1rem; }
+.planner progress { width: 100%; accent-color: var(--mint); }
+.planner a { color: var(--mint); }
+
+#nova-jobs .action-card { overflow-wrap: anywhere; padding: .7rem 0; }
+#nova-jobs .action-card p { margin: .25rem 0; white-space: pre-wrap; }
+#nova-jobs .action-card button { min-height: 44px; margin: .4rem .65rem 0 0; }
+
+/* A visual shares the screen with voice and text. It never takes over the page. */
+.visual-sheet {
+  position: fixed; z-index: 20; inset: auto 0 0; margin-inline: auto; width: min(100%, 42rem); height: 54dvh;
+  display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere;
+  padding: 12px max(14px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 10px) max(14px, env(safe-area-inset-left));
+  background: #11271e; color: var(--ink); border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0;
+}
+.visual-sheet[data-tall] { height: calc(94dvh - env(safe-area-inset-top)); }
+.conversation .visual-sheet { flex: none; }
+.visual-sheet header, .visual-sheet form, .visual-sheet nav { display: flex; align-items: center; gap: 8px; }
+.visual-sheet header strong { flex: 1; min-width: 0; }
+.visual-sheet nav { justify-content: space-between; margin: 10px 0; color: var(--muted); }
+.visual-sheet button {
+  background: #183c2d; border: 1px solid var(--line); border-radius: 12px; color: var(--mint); min-height: 44px; padding: 6px 12px;
+}
+.visual-sheet button:disabled { opacity: .5; }
+.visual-sheet input:not([type]) {
+  flex: 1; min-width: 0; min-height: 44px; font-size: 16px; color: var(--ink); background: #102219; border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px;
+}
+.visual-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.visual-state { color: var(--amber); font-size: 14px; }
+.visual-state:empty { display: none; }
+.visual-sheet [role=alert] { color: var(--amber); margin: 0; }
+.visual-changes { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+.visual-sheet .visual-item { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 10px 12px; }
+.visual-note { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+.visual-item small { display: block; color: var(--muted); }
+.conversation .viz p { padding: 0; margin: 0; }
+.conversation .viz .viz-block { flex: none; }
+.checkins fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+.checkins legend { padding: 0; margin-bottom: 4px; }
+.checkins fieldset :is(select, input) { min-height: 44px; }
+.checkins h4 { margin: 16px 0 4px; }
+.checkins ul { margin: 0; padding: 0 10px 0 28px; }
+@media (orientation: landscape) and (max-height: 500px) { .visual-sheet { height: 88dvh; } }

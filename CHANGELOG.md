@@ -2,6 +2,124 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phases 6.2–6.5
+
+- Schema 7 adds check-in decisions to events.db and visuals with their revisions to conversations.db. Stop the gateway and engine, take a checkpoint and migrate before starting the pair.
+- Add morning, evening, weekly and adaptive check-ins that reason over calendar, goals, tasks, homework and gym records. All start in `preview`, which records decisions without notifying. Change modes in Home under Schedule or with `update_setting`. `review_day` answers what happened today from evidence.
+- Add visuals drawn in the background by the engine. `create_visual`, `revise_visual`, `list_visuals` and `cancel_visual` use the new `nova.visuals` scope. Edits apply to named parts and keep every earlier version.
+- Run generated interactive programs only in a terminable worker inside an opaque-origin frame that proves its isolation on each device first. Turn off with `NOVA_INTERACTIVE_VISUALS=0`, or all visuals with `NOVA_VISUALS=0`, in both stacks.
+- Add exact Caddy routes for `/api/v2/checkins` and `/api/v2/artifacts`. Architecture visuals use the reviewed `apps/assistant/app/topology.yaml`.
+
+## Tests on GitHub
+
+- Every push runs `scripts/test.sh` and a secret scan on GitHub's machines. Run the same suites locally. `main` deploys only after they pass.
+- The deploy job no longer runs `git reset --hard`. It stops if the homelab checkout is on another branch or has uncommitted work.
+- Stop tracking 7,113 installed package files from the theology frontend. `npm ci` restores them.
+
+## NOVA V2 diagram layout and movement
+
+- Diagrams drag, pinch, scroll and zoom, with a Fit button. A diagram that is fully in view leaves page scrolling alone.
+- `layout.ts` replaces the curved links. Links run in lanes between parts and never cross one. Gaps grow to fit labels, and boxes to fit names. Every size is in `look.ts`. `test_layout.mjs` checks hundreds of layouts for overlaps.
+- Drawing rules ask for sentence case, fewer labels and one-way arrows. Older visuals are capitalized when shown.
+- `visual-lab/` builds a temporary page for tuning the look. It is not running. Luke kept the default look, so the container was removed on 2026-12-28.
+
+## Pi-hole boot fix
+
+- Host setting `/etc/sysctl.d/90-pihole-boot.conf` lets Pi-hole start before Tailscale has its address. It lives outside this repository, so recreate it when rebuilding the host. See the [DNS recovery notes](docs/nova/PHASE_0.md#dns-and-independent-recovery).
+
+## NOVA V2 live visuals
+
+- Visuals build on screen part by part. The engine reads the model's unfinished answer, checks each complete part and stores the state. The gateway sends it on the existing `/api/v2/jobs/stream` as `visual` events. Edits use the same path, so changes to the open visual are visible as they happen. No schema change. Release the gateway, engine and dashboard together.
+- Reopen any saved visual. Voice has its own Visuals button, and `show_visual` opens one on the requesting phone through an `open-visual` event. `list_visuals` accepts search words.
+- NOVA is told which visual is on screen and extends it as an explanation continues. Changes can be asked for while the first drawing is still arriving. First answers use light reasoning, and rejected ones get more.
+- Check with `scripts/nova-visual-judgment.py`, `scripts/nova-visual-samples.py` and the two dashboard browser tests.
+
+## NOVA V2 visual judgment
+
+- NOVA decides for itself when a visual adds to an explanation and draws it without asking. Explicit requests always draw, and "no visuals" lasts for the conversation. The rules are `VISUALS` and `VOICE_VISUALS` in `bootstrap.py` and reach only devices with `nova.visuals`. No schema change. Release the gateway and engine together.
+- Add the `nova_architecture_change` source, which starts from the reviewed topology and may add the parts the user describes. A visual that cannot start no longer replaces the spoken explanation. Check the judgment with `scripts/nova-visual-judgment.py`.
+
+## NOVA V2 Phase 6.1.1
+
+- Stop repeated confirmations. A casual "yeah" now approves even when NOVA paraphrased the question. Homework and guitar deletions run directly when the user's words clearly request the item, controlled by `ask: unclear` in the capability index. Finance, coding and protected operations still ask once.
+- Forget memories on a clear request, handle every fact named in one request, and cover facts held in the profile. Report scheduled removal accurately. The approval record never stores the forgotten text.
+- Forgetting applies to saved memory only and never edits conversation transcripts. The recap says that something was forgotten without saying what. Release the dashboard for the updated Home prompt.
+- Apply a correction that arrives after a voice request has already run, and match spoken course names across plurals. No schema change. Release the gateway and engine together.
+- Report confirmed steps when a multi-step voice request stops early, including rejected steps, open questions, partial calendar writes, provider failures and expired leases. No schema change. Release the gateway and engine together.
+- Keep `NOVA_CLIENT_DELEGATION=primary` in `compose/assistant/.env` during the phone trial so recreating the gateway preserves the voice mode. Clear it to return new sessions to Responses mode.
+- Allow GPT-Live to acknowledge a delegated command briefly while background execution proceeds. When the result is already ready, go straight to the outcome.
+- Share short-lived app references across voice and text within a device thread. Infer routine details using current app state, corrections and learned preferences. Keep the selected phone on client delegation.
+- Resolve Homework subjects, support another Gym set and partial Finance edits, match calendar title words, and streamline lighting follow-ups. Deploy Finance before the paired gateway and engine. Schema stays at 6.
+
+## NOVA V2 Phase 6.1 candidate
+
+- Resolve unique spoken Homework course numbers against the catalog and report rejected assignment details. Route polite commands with an explicit light room and state directly.
+
+- Add opt-in GPT-Live client delegation, a gateway job supervisor, scoped result delivery and Home request replacement. Preserve independent approvals and calendar drafts in one thread.
+- Schema 6 changes nova.db and requires a paired assistant and engine release. Rehearse the encrypted checkpoint before upgrading. See [the Phase 6 runbook](docs/nova/PHASE_6.md) for controls, timing checks and recovery.
+
+## NOVA V2 Phase 5
+
+Text and voice tool declarations now explicitly preserve optional fields. Creating a personal task in text can omit its ID while the gateway continues to validate arguments.
+
+NOVA now gives voice, its tool backend and text a compact local agenda through tomorrow for devices with calendar read access. The briefing uses the existing iCloud snapshot and falls back to lookups when coverage or freshness is insufficient. Scheduling retains the live overlap check.
+
+Schema 5 adds 30-minute scheduling drafts, linked prep and travel, conditional calendar changes and 30-day action history. Home exposes device-bound confirmations and undo. Routine calendar changes use category context with a Personal fallback and ask about conflicts. Protected actions accept one natural confirmation or a Home decision. Upgrade the gateway and engine together with writers stopped. See the Phase 5 recovery notes.
+
+Gym uses retained event counts after maintenance merges and validates offline recovery batches atomically. Journal merges now require explicit maintenance. Preserve the phone outbox and server backup during recovery.
+
+The staged Phase 5 release upgrades events.db to schema 4 and adds Home planning, linked tasks and reminders, Gym attendance import, calendar projections, conditional calendar changes and dated TV wake claims. Release the gateway and engine together with Gym, dashboard and Caddy. Follow docs/nova/PHASE_5.md before enabling writers. The Gym sync repair can run independently.
+
+Keep identical pending calendar approvals stable and report the outcome after a spoken decision. Use task-linked reminders when the user asks to be reminded about a task.
+
+## NOVA V2 Phase 4
+
+NOVA Home now closes the current voice or text window after a final reply or prolonged inactivity. The scoped close_session tool accepts clear sign-offs and preserves conversation history. New speech cancels a pending farewell. Text keeps unsent drafts open.
+
+Close promptly after the spoken completion confirmation even when the peer omits its playback-finished event.
+
+Return Home through the X transition when a check-in voice session ends. Start closing after NOVA’s completed reply is done playing.
+
+Recognizes explicit check-in completion commands directly in the active invitation, so a model cannot mistake them for reminder-plan edits.
+
+Completing the active check-in now closes its text or voice session after confirmation and keeps the thread in history.
+
+A check-in opens with its invitation in text and requests a spoken opening after the voice connection is ready.
+
+Text and voice now explain the invitation when the user greets NOVA from a check-in.
+
+Due events gated on Focus can run when Focus is already off. The outbox still checks Focus at delivery.
+
+Scheduled reasoning accepts server-calculated delays and expiry durations from chat.
+
+Chat now reports rejected schedule edits and stops repeating the same rejected request.
+
+Restores scrolling in the NOVA Home panel on portrait phones when content extends below the viewport.
+
+Fixes a provider request rejection that prevented scheduled reasoning from producing a check-in. The event runner now requests a strict response schema.
+
+Extends the existing event queue and Notify outbox with recurring clock rules, manual travel zones, conditional and due-time reasoning, invitation follow-ups and Home schedule inspection. Release the gateway and engine together. Older engines cannot interpret the new event metadata. See [Phase 4 release and recovery](docs/nova/PHASE_4.md).
+
+## NOVA V2 Phase 3 · local candidate
+
+Adds device-owned voice and text threads, saved-turn recall, Home chat, evidence-backed memory edits, usage reporting, bounded first-audio capture and an offline export importer. The paired gateway and engine require schema and protocol 3. See [Phase 3 recovery and acceptance](docs/nova/PHASE_3.md). Existing Phase 2 services remain live. Automatic association stays disabled after the synthetic quality check.
+
+## NOVA V2 Phase 2 · local candidate
+
+Home gains Gym routing and a selected iPhone destination. Gym and Homework use the Focus-aware outbox. Adds scoped app and telemetry tools, approved conditional calendar changes, check-in cards and Investments render recovery. Requires paired gateway and engine migration, app checkpoints and separate service credentials. [Release and recovery](docs/nova/PHASE_2.md). No deployment.
+
+## NOVA V2 Phase 1 · local only
+
+- Added device-bound approval decisions, durable jobs, scoped replay, Home status and cancellation. The existing WebRTC, push-to-talk and app routes remain available.
+- Added [offline migration and recovery tooling](docs/nova/PHASE_1.md) for profile, model, evidence and rules. Production still uses the old stores. A new full checkpoint and coordinated release are required.
+- Held shared engine builds, added a maintenance mode and version checks, and restricted the runner's effective allowlist. Live policy drift remains until the separately approved rollout.
+
+## NOVA V2 Phase 0
+
+- Restricted automatic deployment to the eight routine stacks. Worker, Home Assistant and Portainer now require manual action. Missing diff bases fail the deploy job.
+- Added local smoke checks, a SQLite backup and isolated restore rehearsal, and the [Phase 0 audit and recovery notes](docs/nova/PHASE_0.md). Restored Pi-hole connectivity on the host with an approved start and bridge reconnection. Boot recovery remains open.
+- Added database-only backups and verified the retained encrypted Nova archive in an isolated restore. A separate full checkpoint is still needed before production migrations.
+
 ## NOVA personal automations
 
 - Added user-directed Markdown rules, dated plan updates, scoped reminder tools, and background reconciliation into the Focus-aware push queue. Expanded validated runtime settings for planning and delivery.
@@ -125,3 +243,7 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 - Added root `AGENTS.md` with the Nova-critical runtime dependency inventory, approval rules, recovery path and capability-index maintenance rules.
 - Added `docs/OPERATIONS_POLICY.md` (what an operations agent may do automatically versus with approval) and `docs/nova/IMPLEMENTATION_PLAN.md` (Nova V1 inventory, decisions and phases).
 - Baseline: services as listed in `README.md`, plus `assistant` (port 8006, deployed manually), `notify` (8008) and `learning-app` (8009). No runtime changes.
+
+## Phase 2 phone acceptance fixes
+
+Gym opens on Train and its Home link returns to NOVA Home. Operators can queue labeled Homework and Gym samples through the normal Focus and phone selection checks without creating an assignment or a review.

@@ -43,14 +43,15 @@ def upsert(app: str, endpoint: str, p256dh: str, auth: str) -> None:
                 app = excluded.app,
                 p256dh = excluded.p256dh,
                 auth = excluded.auth
+            WHERE subscriptions.app = excluded.app
             """,
             (endpoint, app, p256dh, auth, now),
         )
 
 
-def delete(endpoint: str) -> None:
+def delete(endpoint: str, app: str) -> None:
     with connect() as conn:
-        conn.execute("DELETE FROM subscriptions WHERE endpoint = ?", (endpoint,))
+        conn.execute("DELETE FROM subscriptions WHERE endpoint = ? AND app = ?", (endpoint, app))
 
 
 def for_app(app: str) -> list[sqlite3.Row]:

@@ -15,6 +15,8 @@ those phones. Other apps are untouched until they subscribe and send too.
 from __future__ import annotations
 
 import hmac
+import hashlib
+import time
 import os
 import re
 from urllib.parse import urlparse
@@ -47,6 +49,7 @@ class EndpointIn(BaseModel):
 
 
 class SendIn(BaseModel):
+    fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     ttl: int = Field(default=86400, ge=0, le=86400)
     app: str
     title: str = Field(min_length=1, max_length=120)
@@ -87,12 +90,12 @@ def _clean_url(url: str, app_name: str) -> str:
     raise HTTPException(status_code=400, detail="url must be a path on this app")
 
 
-def _require_token(request: Request) -> None:
-    if not _TOKEN:
-        raise HTTPException(status_code=503, detail="NOTIFY_TOKEN is not set")
+def _require_token(request: Request, token: str) -> None:
+    if not token:
+        raise HTTPException(status_code=503, detail="Delivery unavailable")
     header = request.headers.get("authorization", "")
     supplied = header.removeprefix("Bearer ").strip() if header.startswith("Bearer ") else ""
-    if not hmac.compare_digest(supplied, _TOKEN):
+    if not hmac.compare_digest(supplied, token):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
@@ -113,8 +116,17 @@ def health() -> dict[str, bool]:
 
 @app.post("/api/send")
 def send(body: SendIn, request: Request) -> dict[str, int]:
-    _require_token(request)
     name = _check_app(body.app)
+    if name == "nova":
+        _require_token(request, os.getenv("NOVA_PUSH_TOKEN", ""))
+        if not body.fingerprint or (body.url not in {"/", "/gym/", "/homework/"}
+                                    and not re.fullmatch(r"/\?checkin=[a-f0-9]{32}", body.url)):
+            raise HTTPException(400, "Invalid NOVA destination")
+        return push.send(name, body.title.strip(), body.body.strip(), body.url, body.tag.strip(),
+                         ttl=0, fingerprint=body.fingerprint)
+    _require_token(request, _TOKEN)
+    if name != "internships":
+        raise HTTPException(403, "Use the NOVA outbox")
     url = _clean_url(body.url, name)
     return push.send(name, body.title.strip(), body.body.strip(), url, body.tag.strip(), ttl=body.ttl)
 
@@ -125,19 +137,32 @@ def vapid() -> dict[str, str]:
 
 
 @app.post("/__notify/subscribe")
-def subscribe(body: SubscriptionIn, request: Request) -> dict[str, bool]:
+def subscribe(body: SubscriptionIn, request: Request) -> dict:
     name = app_label(_host(request))
+    if name == "nova" and (request.headers.get("origin") != "https://nova.home.arpa"
+                           or not request.headers.get("x-nova-device")
+                           or not body.endpoint.startswith("https://web.push.apple.com/")):
+        raise HTTPException(403, "Select an installed iPhone from Home")
     p256dh = body.keys.get("p256dh", "")
     auth = body.keys.get("auth", "")
     if not p256dh or not auth or not body.endpoint.startswith("https://"):
         raise HTTPException(status_code=400, detail="Invalid subscription")
     db.upsert(name, body.endpoint, p256dh, auth)
+    if name == "nova":
+        key = os.getenv("NOVA_PUSH_TOKEN")
+        if not key:
+            raise HTTPException(503, "Enrollment unavailable")
+        expires = int(time.time()) + 120
+        fingerprint = hashlib.sha256(body.endpoint.encode()).hexdigest()
+        message = f"primary:{request.headers['x-nova-device']}:{fingerprint}:{expires}"
+        proof = hmac.new(key.encode(), message.encode(), "sha256").hexdigest()
+        return {"ok": True, "expires": expires, "proof": proof}
     return {"ok": True}
 
 
 @app.delete("/__notify/subscribe")
-def unsubscribe(body: EndpointIn) -> dict[str, bool]:
-    db.delete(body.endpoint)
+def unsubscribe(body: EndpointIn, request: Request) -> dict[str, bool]:
+    db.delete(body.endpoint, app_label(_host(request)))
     return {"ok": True}
 
 

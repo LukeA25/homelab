@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import observations, store
+from . import observations, store, migrations
 
 
 def apply(export, review):
@@ -33,7 +33,9 @@ def apply(export, review):
     with store.file_lock(store.path("history", "seed-import")):
         path = store.path(observations.PATH)
         seen = set()
-        if path.exists():
+        if migrations.active():
+            seen.update(r["source"].get("import_id") for r in observations.recent(-1))
+        elif path.exists():
             with path.open() as stream:
                 for line in stream:
                     seen.add(json.loads(line)["source"].get("import_id"))

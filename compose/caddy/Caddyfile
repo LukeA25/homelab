@@ -173,7 +173,8 @@ https://nova.home.arpa {
 	handle /__notify/* {
 		route {
 			forward_auth nova-auth:8000 {
-				uri /verify?app=homework
+				uri /verify?app=home
+				copy_headers X-Nova-Device
 			}
 			reverse_proxy notify:8000
 		}
@@ -184,9 +185,50 @@ https://nova.home.arpa {
 	import nova_section theology theology-app:8000
 	import nova_section guitar guitar-app:8000
 	import nova_section finance finance-app:8000
+	import nova_section gym gym-app:8015
+
+	@notification_settings path /api/v2/notifications/settings /api/v2/notifications/primary
+	handle @notification_settings {
+		reverse_proxy assistant:8000
+	}
+
+	# V2 revalidates Home cookies, origin and job ownership at the gateway.
+	@nova_cards path_regexp nova_cards ^/api/v2/notifications/cards/[a-f0-9]{32}$
+	handle @nova_cards {
+		reverse_proxy assistant:8000
+	}
+
+	@nova_plan path /api/v2/gym-progress /api/v2/plan /api/v2/plan/change_plan /api/v2/plan/change_schedule /api/v2/plan/archive_goal
+	handle @nova_plan {
+		reverse_proxy assistant:8000
+	}
+
+	@nova_chat path_regexp nova_chat ^/api/v2/(schedule|usage|threads(/[a-zA-Z0-9_-]+(/(turns|stream|stop|close))?)?|memory(/[a-zA-Z0-9_-]+(/correct)?)?)$
+	handle @nova_chat {
+		reverse_proxy assistant:8000 {
+			flush_interval -1
+		}
+	}
+
+	@nova_actions path_regexp nova_actions ^/api/v2/(interactions(/[a-zA-Z0-9_-]+/resolve)?|actions(/[a-zA-Z0-9_-]+/undo)?)$
+	handle @nova_actions {
+		reverse_proxy assistant:8000
+	}
+
+	@nova_visuals path_regexp nova_visuals ^/api/v2/(checkins(/practice)?|artifacts(/art_[a-f0-9]{32}(/revisions)?)?)$
+	handle @nova_visuals {
+		reverse_proxy assistant:8000
+	}
+
+	@nova_jobs path_regexp nova_jobs ^/api/v2/jobs(/stream|/[a-zA-Z0-9_-]+/(cancel|amend|result))?$
+	handle @nova_jobs {
+		reverse_proxy assistant:8000 {
+			flush_interval -1
+		}
+	}
 
 	# The gateway validates the NOVA session and checks nova.voice for each call.
-	@nova_live path_regexp nova_live ^/api/live/(start|conv_[0-9a-f]{16}(/end)?)$
+	@nova_live path_regexp nova_live ^/api/live/(start|conv_[0-9a-f]{16}(/(end|opening))?)$
 	handle @nova_live {
 		reverse_proxy assistant:8000
 	}

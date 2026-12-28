@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import audit, store
+from . import audit, store, migrations, knowledge
 
 SEED_DIR = Path(__file__).resolve().parent.parent / "seed"
 FILES = {
@@ -31,6 +31,8 @@ def _target(kind: str) -> Path:
 
 def ensure_seeded() -> None:
     for kind in FILES:
+        if migrations.active() and kind != "persona":
+            continue
         target = _target(kind)
         seed = SEED_DIR / f"{kind}.md"
         if not target.exists() and seed.exists():
@@ -38,6 +40,8 @@ def ensure_seeded() -> None:
 
 
 def read(kind: str) -> str:
+    if kind != "persona" and migrations.active():
+        return knowledge.read(kind)
     target = _target(kind)
     try:
         return target.read_text(encoding="utf-8").strip()
@@ -58,6 +62,16 @@ def rewrite(kind: str, content: str, *, reason: str, evidence: str | None, expli
         return {"ok": False, "error": f"{kind} must be under {limit} characters; consolidate it"}
 
     target = _target(kind)
+    if not explicit and kind != "user_model":
+        raise PermissionError("Explicit instruction required")
+    if kind != "persona" and migrations.active():
+        with knowledge.connection(write=True) as db:
+            if read(kind) == content:
+                return {"ok": True, "changed": False}
+            rev = knowledge.projection(db, kind, content, "explicit" if explicit else "memory-pass")
+        if explicit:
+            audit.state_change(store_name=kind, reason="updated", explicit=True, revision=rev)
+        return {"ok": True, "changed": True, "revision": rev, "chars": len(content)}
     with store.file_lock(target):
         old = read(kind)
         if old == content:

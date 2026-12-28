@@ -20,6 +20,7 @@
       <div class="home" id="home">
         <div class="brand"><img id="logo" alt=""><div><h1>NOVA</h1><small>HOMELAB</small></div></div>
         <button class="tile talk" id="talk" type="button"><span><strong>Talk to NOVA</strong><small>Start a conversation</small></span><i data-icon="arrow"></i></button>
+        <div id="nova-jobs"></div>
         <h2>Apps</h2>
         <div class="tiles" id="apps"></div>
         <h2>System &amp; network</h2>
@@ -27,12 +28,13 @@
         <div id="nova-notifications"></div>
       </div>
       <div class="voice" id="voice" inert aria-hidden="true">
-        <header><h2>Voice</h2><button class="tile close" type="button" aria-label="Close voice"><i data-icon="close"></i></button></header>
+        <header><h2>Voice</h2><span id="voice-visuals"></span><button type="button" id="voice-text">Text</button><button class="tile close" type="button" aria-label="Close voice"><i data-icon="close"></i></button></header>
         <button id="core-toggle" type="button" aria-label="Start a conversation" aria-describedby="voice-state"></button>
         <p class="voice-state" id="voice-state" role="status">Tap to start a conversation</p>
         <div class="voice-activity" role="status">
           <span id="voice-activity"></span>
           <small id="voice-last-tool"></small>
+          <small id="voice-work"></small>
         </div>
         <audio id="voice-audio" autoplay playsinline></audio>
         <div class="captions">

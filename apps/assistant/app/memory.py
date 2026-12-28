@@ -60,3 +60,8 @@ def clear(session_id: str | None) -> None:
         return
     with _LOCK:
         _SESSIONS.pop(session_id, None)
+
+
+def clear_all():
+    with _LOCK:
+        _SESSIONS.clear()

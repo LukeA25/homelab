@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import store
+from . import store, migrations
 from .config import settings
 
 DB = "conversations.db"
@@ -81,15 +81,23 @@ def index(text: str, kind: str, ref: str, ts: float) -> None:
 
 # --- lifecycle -------------------------------------------------------------------
 
-def create(mode: str, device_id: str, *, client_session: str | None = None, live_session_id: str | None = None) -> str:
+def create(mode: str, device_id: str, *, thread=None, client_session: str | None = None, live_session_id: str | None = None) -> str:
     sid = f"conv_{uuid.uuid4().hex[:16]}"
     now = time.time()
     with _conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute(
             "INSERT INTO sessions (id, mode, device_id, client_session, live_session_id, started_at, last_activity)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (sid, mode, device_id, client_session, live_session_id, now, now),
         )
+        if migrations.active():
+            if not thread:
+                thread = "th_" + sid
+                conn.execute("INSERT INTO threads VALUES(?,?,?,NULL)", (thread, device_id, now))
+            if not conn.execute("UPDATE threads SET updated=? WHERE id=? AND device=?", (now, thread, device_id)).rowcount:
+                raise ValueError("Unknown thread")
+            conn.execute("INSERT INTO thread_sessions VALUES(?,?)", (sid, thread))
     return sid
 
 
@@ -109,13 +117,17 @@ def add_turn(session_id: str, role: str, text: str, *, tool: str | None = None, 
         return
     now = time.time()
     with _conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if migrations.active():
+            conn.execute("UPDATE threads SET updated=? WHERE id=(SELECT thread FROM thread_sessions WHERE session=?)",
+                         (now, session_id))
         conn.execute(
             "INSERT INTO turns (session_id, ts, role, text, tool, ok) VALUES (?, ?, ?, ?, ?, ?)",
-            (session_id, now, role, text[:8000], tool, None if ok is None else int(ok)),
+            (session_id, now, role, text, tool, None if ok is None else int(ok)),
         )
         conn.execute("UPDATE sessions SET last_activity = ? WHERE id = ?", (now, session_id))
-    if role in ("user", "assistant"):
-        index(text, f"turn:{role}", session_id, now)
+        if role in ("user", "assistant"):
+            conn.execute("INSERT INTO memory_fts VALUES(?,?,?,?)", (text, f"turn:{role}", session_id, now))
 
 
 def turns(session_id: str) -> list[dict[str, Any]]:
@@ -177,6 +189,8 @@ def end(session_id: str, reason: str) -> bool:
             (now, reason, "pending" if spoke else "skipped", now, session_id),
         )
         _recost(conn, session_id)
+        if cur.rowcount and not spoke and migrations.active():
+            conn.execute("INSERT OR REPLACE INTO memory_outcomes VALUES(?, 'skipped')", (session_id,))
         return cur.rowcount > 0
 
 
@@ -201,7 +215,7 @@ def close_idle_classic(idle_s: int = CLASSIC_IDLE_S) -> int:
     cutoff = time.time() - idle_s
     with _conn() as conn:
         ids = [r["id"] for r in conn.execute(
-            "SELECT id FROM sessions WHERE mode = 'classic' AND ended_at IS NULL AND last_activity < ?", (cutoff,)
+            "SELECT id FROM sessions WHERE mode IN ('classic','text') AND ended_at IS NULL AND last_activity < ?", (cutoff,)
         )]
     return sum(end(i, "idle") for i in ids)
 
@@ -243,12 +257,14 @@ def budget(now: float | None = None) -> dict[str, Any]:
 
 # --- retrieval -------------------------------------------------------------------
 
-def recent(limit: int = 5, *, ended_only: bool = True) -> list[dict[str, Any]]:
+def recent(limit: int = 5, *, ended_only: bool = True, device_id=None) -> list[dict[str, Any]]:
     sql = "SELECT id, mode, device_id, started_at, ended_at, summary FROM sessions"
     sql += " WHERE ended_at IS NOT NULL AND memory_status != 'skipped'" if ended_only else ""
+    if device_id:
+        sql += (" AND " if ended_only else " WHERE ") + "device_id=?"
     sql += " ORDER BY started_at DESC LIMIT ?"
     with _conn() as conn:
-        return [dict(r) for r in conn.execute(sql, (limit,))]
+        return [dict(r) for r in conn.execute(sql, (device_id, limit) if device_id else (limit,))]
 
 
 def _fts_query(text: str) -> str:
@@ -256,15 +272,16 @@ def _fts_query(text: str) -> str:
     return " OR ".join(f'"{w}"' for w in words[:12])
 
 
-def search(query: str, limit: int = 8) -> list[dict[str, Any]]:
+def search(query: str, limit: int = 8, device_id=None) -> list[dict[str, Any]]:
     q = _fts_query(query)
     if not q:
         return []
     with _conn() as conn:
         rows = conn.execute(
             "SELECT kind, ref, ts, snippet(memory_fts, 0, '[', ']', '…', 24) AS snippet"
-            " FROM memory_fts WHERE memory_fts MATCH ? ORDER BY bm25(memory_fts) LIMIT ?",
-            (q, limit),
+            " FROM memory_fts WHERE memory_fts MATCH ?"
+            " AND (? IS NULL OR kind LIKE 'observation:%' OR ref IN (SELECT id FROM sessions WHERE device_id=?)) ORDER BY bm25(memory_fts) LIMIT ?",
+            (q, device_id, device_id, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -310,6 +327,8 @@ def fail_memory(session_id: str, error: str) -> str:
             "UPDATE sessions SET memory_status = ?, memory_error = ?, memory_next_at = ? WHERE id = ?",
             (status, error[:500], time.time() + 60 * 2 ** attempts, session_id),
         )
+        if status == "failed" and migrations.active():
+            conn.execute("INSERT OR REPLACE INTO memory_outcomes VALUES(?, 'failed')", (session_id,))
     return status
 
 

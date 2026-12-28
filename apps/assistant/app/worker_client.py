@@ -56,3 +56,17 @@ async def get_job(job_id: str) -> dict[str, Any] | None:
 async def list_jobs(limit: int = 10) -> list[dict[str, Any]]:
     data = await _request("GET", "/jobs", params={"limit": limit})
     return data.get("jobs") or []
+
+
+async def ask_tracked(job_id, question):
+    """Submit with a stable owner-visible ID and retain the bounded synchronous UX."""
+    import asyncio
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings()["worker_query_timeout"]
+    job = await _request("POST", "/jobs", json={"id": job_id, "kind": "query", "prompt": question})
+    while job and job["status"] in ("queued", "running"):
+        if loop.time() >= deadline:
+            return {"id": job_id, "status": "timeout"}
+        await asyncio.sleep(0.5)
+        job = await get_job(job_id)
+    return job or {"id": job_id, "status": "unknown", "ok": False}

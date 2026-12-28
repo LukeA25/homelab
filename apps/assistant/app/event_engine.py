@@ -10,7 +10,6 @@ import httpx
 from . import nova_config, notifications, store
 from .config import settings
 
-SLOTS = (time(18, 15), time(20), time(22), time(23))
 LOG = logging.getLogger("nova.events")
 
 
@@ -25,7 +24,10 @@ def claim(now: datetime, planner_time: str):
         db.execute("BEGIN IMMEDIATE")
         if now.time() >= time.fromisoformat(planner_time):
             day = now.date().isoformat()
-            times = [datetime.combine(now.date(), slot, now.tzinfo) for slot in SLOTS]
+            slots = nova_config.load()["homework_check_times"].split(",")
+            if db.execute("SELECT 1 FROM events WHERE kind='homework' AND local_day=?", (day,)).fetchone():
+                slots = []  # The daily plan is frozen once written, including cancelled slots.
+            times = [datetime.combine(now.date(), time.fromisoformat(slot), now.tzinfo) for slot in slots]
             end = datetime.combine(now.date() + timedelta(days=1), time.min, now.tzinfo)
             for due, expires in zip(times, times[1:] + [end]):
                 db.execute("""INSERT INTO events (id, kind, local_day, due, expires, available)
@@ -63,7 +65,8 @@ def finish(job, count: int | None, now: datetime):
         db.commit()
 
 
-async def homework_count(day: str, zone: ZoneInfo) -> int:
+async def homework_count(day: str, zone: ZoneInfo, *, now=None) -> int:
+    now = now or datetime.now(zone)
     async with httpx.AsyncClient(timeout=8) as client:
         response = await client.get(settings()["homework_base_url"] + "/api/assignments")
         response.raise_for_status()
@@ -77,9 +80,8 @@ async def homework_count(day: str, zone: ZoneInfo) -> int:
             if item["done"] or not item["due"]:
                 continue
             due = datetime.fromisoformat(item["due"])
-            if due.tzinfo:
-                due = due.astimezone(zone)
-            if due.date().isoformat() == day and (due.hour, due.minute) == (23, 59):
+            due = due.astimezone(zone) if due.tzinfo else due.replace(tzinfo=zone)
+            if due.date().isoformat() == day and due.timestamp() >= now.timestamp():
                 count += 1
     return count
 

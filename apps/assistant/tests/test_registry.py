@@ -12,10 +12,16 @@ def test_every_capability_has_a_handler_and_vice_versa():
     assert caps == set(HANDLERS), f"drift: {caps ^ set(HANDLERS)}"
 
 
-def test_finance_capabilities_are_read_only():
+def test_finance_write_allowlist():
     for cap in registry.load().values():
         if cap.app == "finance" or cap.scope.startswith("finance."):
-            assert cap.effect == "read", cap.name
+            if cap.effect == "write":
+                assert cap.scope == "finance.write"
+                if cap.name in {"finance_add", "finance_edit", "finance_assign"}:
+                    assert cap.policy == "automatic"
+                else:
+                    assert cap.name in {"finance_projection", "finance_rule", "finance_delete"}
+                    assert cap.policy == "approval"
 
 
 def test_no_money_movement_capability_exists():
@@ -55,3 +61,26 @@ def test_argument_validation():
 def test_summary_marks_approval_capabilities():
     text = registry.summary(registry.for_device(Device("p", "p", ("*",))))
     assert "propose_cursor_edit" in text and "needs the user's yes" in text
+
+
+def test_scope_schema_and_unabridged_approval():
+    from dataclasses import replace
+    cap = registry.get("note_observation")
+    with pytest.raises(ValueError):
+        registry._check(replace(cap, scope="*"))
+    for topics in (["x"] * 9, [1], ["a" * 41]):
+        with pytest.raises(registry.ArgumentError):
+            registry.validate_args(cap, {"text": "x", "kind": "statement", "topics": topics})
+    prompt = "x" * 800 + " reviewed ending"
+    assert registry.read_back(registry.get("propose_cursor_edit"), {"prompt": prompt}).endswith(prompt)
+    with pytest.raises(registry.ArgumentError):
+        registry.validate_args(registry.get("approve_ops_request"),
+                               {"request_id": "../invalid", "stack": "notify", "operation": "restart"})
+
+
+def test_task_creation_tool_allows_omitting_id():
+    cap = registry.get("change_plan")
+    tool = registry.model_tools([cap])[0]
+    assert tool["strict"] is False
+    assert "id" not in tool["parameters"]["required"]
+    registry.validate_args(cap, {"action": "task", "title": "Phase 5 test", "minutes": 15})

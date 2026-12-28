@@ -34,10 +34,10 @@ def authenticate(token: str | None) -> Device | None:
     return device
 
 
-async def _home_device(request: Request) -> Device | None:
+async def _home_device(request: Request, *, host: str = 'nova.home.arpa') -> Device | None:
     # Cookie authorization is restricted to the NOVA origin. Require its Origin
     # header on writes to prevent other sites (including sibling apps) using it.
-    if request.method != "GET" and request.headers.get("origin") != "https://nova.home.arpa":
+    if request.method != "GET" and request.headers.get("origin") != f"https://{host}":
         raise HTTPException(status_code=403, detail="Open voice from NOVA Home")
     session = request.cookies.get("nova_session")
     if not session:
@@ -45,7 +45,7 @@ async def _home_device(request: Request) -> Device | None:
     try:
         async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
             response = await client.get("http://nova-auth:8000/verify", params={"app": "home"},
-                                        headers={"X-Forwarded-Host": "nova.home.arpa"},
+                                        headers={"X-Forwarded-Host": host},
                                         cookies={"nova_session": session})
     except httpx.RequestError as exc:
         raise HTTPException(status_code=503, detail="NOVA sign-in is unavailable") from exc

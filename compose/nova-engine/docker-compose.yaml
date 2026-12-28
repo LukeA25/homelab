@@ -3,7 +3,10 @@
 # up until it returns). Built from the gateway source with a different entrypoint.
 services:
   nova-engine:
-    build: ../../apps/assistant
+    build:
+      context: ../../apps/assistant
+      args:
+        NOVA_REVISION: ${NOVA_REVISION:-unknown}
     image: nova-engine
     container_name: nova-engine
     restart: unless-stopped
@@ -14,6 +17,7 @@ services:
       TZ: ${DISPLAY_TZ:-America/Chicago}
       DISPLAY_TZ: ${DISPLAY_TZ:-America/Chicago}
       NOVA_DATA_DIR: /data
+      NOVA_ENGINE_HOLD: "${NOVA_ENGINE_HOLD:-0}"
       HOMEWORK_BASE_URL: http://homework-app:8000
     read_only: true
     tmpfs:

@@ -1,7 +1,10 @@
 # Nova gateway. Nova-critical: see AGENTS.md before restarting or rebuilding.
 services:
   assistant:
-    build: ../../apps/assistant
+    build:
+      context: ../../apps/assistant
+      args:
+        NOVA_REVISION: ${NOVA_REVISION:-unknown}
     container_name: assistant
     restart: unless-stopped
     env_file:
@@ -10,6 +13,8 @@ services:
       DISPLAY_TZ: ${DISPLAY_TZ:-America/Chicago}
       TZ: ${DISPLAY_TZ:-America/Chicago}
       NOVA_DATA_DIR: /data
+      NOVA_DIRECT_ROUTING: ${NOVA_DIRECT_ROUTING:-1}
+      NOVA_CLIENT_DELEGATION: ${NOVA_CLIENT_DELEGATION:-}
       HA_BASE_URL: ${HA_BASE_URL:-http://100.101.135.109:8123}
       # App ports are host-only; reach apps by container name on the edge network.
       # These override any older values in .env.
