@@ -506,3 +506,17 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Deployment** — Gateway, engine and dashboard released in 24 s on protocol 3 and schema 7. Previous images are `nova-recovery:pre-live-visuals-gateway`, `pre-live-visuals-engine` and `pre-live-visuals-dashboard`. They work with the current data.
 
 **Open** — Smoothness on the iPhone and spoken follow-ups need device acceptance.
+
+### Diagram layout and movement · 2026-12-28
+
+**Device** — Luke confirmed live visuals were much better. He asked for full 2D movement and reported lowercase names, cramped labels and arrows over boxes.
+
+**Source** — `f659e14`. Rendering his saved diagrams traced the overlaps to the renderer and the lowercase text to missing drawing rules. Links now route in lanes around parts, and gaps grow to fit labels. Diagrams drag, pinch and zoom.
+
+**Tests** — 346 assistant tests passed. In 356 checked layouts no link crossed a part or another link's path. All 26 real diagrams were clean. In random diagrams a line crossed a label in 7 of 250 typical and 19 of 80 crowded ones. Chromium and WebKit each passed 55 rendering, isolation, motion and movement checks and 23 Home checks.
+
+**Real model** — Ten fresh drawings had no unneeded two-way arrows, and arrow direction was right in all six with a known answer.
+
+**Deployment** — Gateway, engine and dashboard released as a pair on protocol 3 and schema 7. Previous images are `nova-recovery:pre-diagram-layout-gateway`, `pre-diagram-layout-engine` and `pre-diagram-layout-dashboard`. The temporary `nova-visual-lab` container serves the tuning page on the tailnet only.
+
+**Open** — Touch movement on the iPhone and Luke's choice of look.
