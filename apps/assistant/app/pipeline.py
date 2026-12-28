@@ -95,8 +95,9 @@ async def _tool_loop(
             await on_status({"type": "status", "phase": phase, **extra})
 
     approval_note = await settle_pending_approval(user_text, device, session_id, request_id)
-    from . import calendar_drafts
+    from . import calendar_drafts, references
     instructions = bootstrap.classic_instructions(device, approval_note) + context + calendar_drafts.context(device,session_id)
+    instructions += references.context(device, session_id)
     if session_id and device.allows("nova.voice") and not device.legacy:
         from . import migrations, voice_work
         if migrations.active():

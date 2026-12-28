@@ -42,6 +42,8 @@ async def get_summary() -> dict[str, Any]:
 
 def ledger(operation):
     async def handler(args, ctx):
+        if operation == "edit" and not {"amount", "date", "name"}.intersection(args):
+            return {"ok": False, "error": "Specify a ledger change."}
         token = os.getenv("FINANCE_NOVA_TOKEN")
         if not token:
             return {"ok": False, "error": "Finance integration is not configured"}

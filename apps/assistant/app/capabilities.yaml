@@ -113,18 +113,23 @@ capabilities:
     policy: automatic
     effect: read
     summary: List upcoming open homework assignments.
-    description: List upcoming open homework assignments.
-    parameters: {type: object, properties: {}, additionalProperties: false}
+    description: Search by title words or course. Include completed items to verify a completion or reopen one.
+    parameters:
+      type: object
+      properties:
+        query: {type: string, maxLength: 200}
+        include_completed: {type: boolean}
+      additionalProperties: false
 
   - name: add_homework
     app: homework
     scope: homework.write
     policy: automatic
     effect: write
-    summary: Add a homework assignment (course code must already exist).
+    summary: Add an assignment by subject, course name or number.
     description: >-
       Create a homework assignment. due should be ISO-like, e.g. 2026-09-20 or
-      2026-09-20T23:59. course_code must match an existing course.
+      2026-09-20T23:59. Use the user's subject, number or course name as course_code. The app resolves it. Ask only if multiple courses fit or none match.
     parameters:
       type: object
       properties:
@@ -549,7 +554,7 @@ capabilities:
     effect: read
     summary: Find upcoming iCloud events by title, including beyond the seven-day planner window.
     description: >-
-      Search live across all iCloud calendars using the event title or a distinctive contiguous part.
+      Search live across all iCloud calendars using distinctive title words in any order. Drop filler words and try a person’s name alone when needed.
       Default range is the next 90 days. Pass a later local start date and optional inclusive end
       date when the user gives a time frame. Each search is limited to 366 days. If there are no
       matches, consider expanding the range or trying a shorter title fragment and report what
@@ -694,8 +699,8 @@ capabilities:
     scope: finance.write
     policy: automatic
     effect: write
-    summary: On explicit request replace date (YYYY-MM-DD), name and amount of one manual entry. Positive spending, negative income.
-    description: On explicit request replace date (YYYY-MM-DD), name and amount of one manual entry. Positive spending, negative income.
+    summary: Correct a manual entry. Supply only the changed fields. Positive spending, negative income.
+    description: Correct a manual entry. Supply only the changed fields. Positive spending, negative income.
     parameters:
       type: object
       properties:
@@ -703,7 +708,7 @@ capabilities:
         date: {type: string, minLength: 10, maxLength: 10}
         name: {type: string, minLength: 1, maxLength: 150}
         amount: {type: number, minimum: -10000000, maximum: 10000000}
-      required: [transaction_id, date, name, amount]
+      required: [transaction_id]
       additionalProperties: false
 
   - name: finance_assign
@@ -798,8 +803,8 @@ capabilities:
     scope: gym.write
     policy: automatic
     effect: write
-    summary: Log an explicit set in the active Gym session after reading gym_activity. Use its session ID and revision.
-    description: Log an explicit set in the active Gym session after reading gym_activity. Use its session ID and revision.
+    summary: Log a requested set after reading gym_activity. Use repeat_previous for another set of the same exercise.
+    description: Read gym_activity for the active session and revision. For another set use repeat_previous and reps. Otherwise supply exercise, load and warm.
     parameters:
       type: object
       properties:
@@ -809,7 +814,8 @@ capabilities:
         reps: {type: integer, minimum: 1, maximum: 1000}
         load: {type: number, minimum: 0, maximum: 3000}
         warm: {type: boolean}
-      required: [revision, session, exercise, reps, load, warm]
+        repeat_previous: {type: boolean, description: "For another set, copy omitted exercise, load and warm-up status from the last set of this active session."}
+      required: [revision, session, reps]
       additionalProperties: false
 
   - name: guitar_list_songs
@@ -953,7 +959,7 @@ capabilities:
     effect: write
     summary: Schedule recurring reminders, future reasoning, direct pushes, travel zone and invitation responses.
     description: >-
-      Only on explicit request. Use repeat for exact recurrence, including every two months.
+      Act on clear intent, including indirect requests and corrections. Use repeat for exact recurrence, including every two months.
       Supply the user's instruction, unit, every, start date YYYY-MM-DD and comma-separated HH:MM times.
       Use zone local for travel or an IANA zone for anchored rules. Replace the entire rule by ID,
       or pause, resume or delete. Use action event with handler reason when NOVA should check a calendar or decide at the future
@@ -1017,7 +1023,7 @@ capabilities:
     effect: write
     summary: Track goals, activities and personal tasks.
     description: >-
-      For an explicit request create a goal (title, metric, cadence, target, unit for quantity, source gym only for attendance),
+      Resolve task references from recent changes or inspect_plan. For a clear request create a goal (title, metric, cadence, target, unit for quantity, source gym only for attendance),
       task (title, optional day, deadline, minutes or remind_at), or record actual activity (goals array of IDs, amount in goal units).
       Use ID and revision for edits. Target changes require a future period start day. Pause uses day and through inclusive.
       Use separate only for a confirmed additional workout. Complete and reopen refer to personal tasks only.
@@ -1070,7 +1076,7 @@ capabilities:
     policy: automatic
     effect: read
     summary: Find free time with travel and preparation.
-    description: Use explicit preparation and one-way travel minutes, asking if unknown. Return feasible calendar intervals. Optional after is a commitment ID. Offer options and respect fixed commitments.
+    description: Infer prep and one-way travel minutes from context. Use zero if unnecessary. Ask only if a missing estimate affects feasibility. Return feasible calendar intervals. Optional after is a commitment ID. Offer options and respect fixed commitments.
     parameters:
       type: object
       properties:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from . import approvals, audit, devices, jobs, migrations, registry
+from . import approvals, audit, devices, jobs, migrations, references, registry
 from .config import settings
 from .tools import HANDLERS, CallContext
 
@@ -91,6 +91,7 @@ async def _run(name: str, args: dict[str, Any], ctx: CallContext) -> dict[str, A
         )
         return {"ok": False, "error": "No confirmed result", "status": "outcome_unknown"}
     ok = not (isinstance(result, dict) and result.get("ok") is False)
+    references.record(ctx, registry.get(name), args, result, ok)
     audit_result = result
     if name.startswith("calendar_") or name in {"undo_action", "inspect_plan", "change_plan", "archive_goal", "find_free_time"}:
         audit_result = {"status": result.get("status", "ok" if ok else "failed")}

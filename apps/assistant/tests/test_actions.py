@@ -403,3 +403,12 @@ async def test_second_week_overlap(phone, cloud):
         **args,
     )
     assert result["status"] == "awaiting_input" and len(cloud.items) == 1
+
+
+@pytest.mark.asyncio
+async def test_call_default_duration(phone, cloud):
+    result = await invoke(phone, "Schedule a call with Jake at 2", operation="create",
+                          title="Call with Jake",start="2030-04-02T14:00:00-05:00")
+    assert len(cloud.items) == 1, result
+    event = Calendar.from_ical(next(iter(cloud.items.values())).raw).walk("VEVENT")[0]
+    assert event["DTEND"].dt-event["DTSTART"].dt == timedelta(minutes=30)

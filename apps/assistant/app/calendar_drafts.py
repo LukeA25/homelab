@@ -1,6 +1,7 @@
 """Merge user-supplied scheduling details within an authenticated conversation."""
 
 import json
+import re
 import time
 import uuid
 from datetime import datetime
@@ -182,7 +183,10 @@ async def handle(args, ctx, call):
                 begin.timestamp() + args["duration_minutes"] * 60, zone
             ).isoformat()
         if not args.get("end"):
-            return save(ctx, args, "How long should it last?")
+            if len(args["start"]) == 10 or not re.search(r"\b(call|meeting|chat|sync)\b", args["title"], re.I):
+                return save(ctx, args, "How long should it last?")
+            begin = datetime.fromisoformat(args["start"])
+            args["end"] = datetime.fromtimestamp(begin.timestamp() + 1800, zone).isoformat()
     elif not all(
         args.get(k) for k in ("uid", "etag", "calendar", "title", "start", "end")
     ):

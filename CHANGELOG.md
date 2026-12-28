@@ -2,6 +2,11 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## NOVA V2 Phase 6.1.1
+
+- Share short-lived app references across voice and text within a device thread. Infer routine details using current app state, corrections and learned preferences. Keep the selected phone on client delegation.
+- Resolve Homework subjects, support another Gym set and partial Finance edits, match calendar title words, and streamline lighting follow-ups. Deploy Finance before the paired gateway and engine. Schema stays at 6.
+
 ## NOVA V2 Phase 6.1 candidate
 
 - Resolve unique spoken Homework course numbers against the catalog and report rejected assignment details. Route polite commands with an explicit light room and state directly.

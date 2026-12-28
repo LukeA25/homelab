@@ -1533,6 +1533,11 @@ def nova_ledger(operation: str, body: LedgerRequest, authorization: str = Header
             raise HTTPException(409, "Manage linked entries in Finance")
         if operation == "delete":
             return delete_transaction(txn.id, session)
+        if not {"amount", "date", "name"}.intersection(body.model_fields_set):
+            raise HTTPException(422, "Specify a ledger change")
+        for field in ("amount", "date", "name"):
+            if field not in body.model_fields_set:
+                setattr(body, field, getattr(txn, field))
     if operation in {"add", "edit"} and body.amount is not None and body.name and body.name.strip():
         try:
             day = date.fromisoformat(body.date or "").isoformat()

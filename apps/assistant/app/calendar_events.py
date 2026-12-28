@@ -51,7 +51,9 @@ def fetch(
         url=ICLOUD_URL, username=username, password=password, timeout=12
     ) as client:
         calendars = client.principal().calendars()
-        filters = {"summary": title} if title else {}
+        terms = re.findall(r"\w+", title.casefold()) if title else []
+        # Narrow the server query with one distinctive word, then match locally.
+        filters = {"summary": max(terms, key=len) if terms else title} if title else {}
         for calendar in calendars:
             results = calendar.search(
                 start=start, end=end, event=True, expand=True,
@@ -70,7 +72,9 @@ def fetch(
                     )
                     continue
                 summary = str(item.get("SUMMARY") or "Untitled event")
-                if title and title.casefold() not in summary.casefold():
+                if title and title.casefold() not in summary.casefold() and (
+                    not terms or not set(terms).issubset(re.findall(r"\w+", summary.casefold()))
+                ):
                     continue
                 begins = item.start
                 finishes = item.end

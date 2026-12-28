@@ -406,6 +406,53 @@ def test_resume_v5_with_pending_draft(phone, monkeypatch):
 
 def test_polite_explicit_light_request_routes_directly():
     assert voice_executor.direct("Could you turn the bedroom lights OFF?") == (
-        "set_room_lights", {"room_id": "bedroom", "on": False},
+        "set_room_lights",
+        {"room_id": "bedroom", "on": False},
     )
     assert voice_executor.direct("Can you turn it off?") is None
+
+
+@pytest.mark.asyncio
+async def test_contextual_light_followup(phone, monkeypatch):
+    from app import references, sessions, threads
+
+    thread = threads.select(phone)
+    call = sessions.create("live", phone.id, thread=thread)
+    writes = []
+
+    async def lights(args, ctx):
+        writes.append(args)
+        return dict(available=True, lights_on=2, lights_total=2, brightness_pct=60)
+
+    async def rooms(args, ctx):
+        return [dict(id="bedroom", lights_on=2, brightness_pct=50)]
+
+    monkeypatch.setitem(tools.HANDLERS, "set_room_lights", lights)
+    monkeypatch.setitem(tools.HANDLERS, "get_rooms", rooms)
+    for i, text in enumerate(
+        ("Can you turn my lights on?", "Make them a little brighter")
+    ):
+        sessions.add_turn(call, "user", text)
+        voice_work.submit(phone, thread, call, str(i), i, text)
+        await voice_work.run(voice_work.claim())
+    assert writes == [
+        {"room_id": "bedroom", "on": True},
+        {"room_id": "bedroom", "on": True, "brightness_pct": 60},
+    ]
+    assert not references.recent(phone, "elsewhere")
+    assert not references.recent(devices.enroll("other", ["*"])[0], thread)
+    sessions.add_turn(call, "user", "How is the TV?")
+    assert (
+        voice_executor.contextual_lights("Turn it off", phone, thread, time.time())
+        is None
+    )
+
+
+def test_scratch_that_only_stops_a_recent_current_request(phone):
+    pending = submit(phone, "Compare my calendar")
+    stop = submit(phone, "Scratch that.", 2)
+    assert state(pending)["status"] == "canceled"
+    assert state(stop)["status"] == "succeeded"
+    previous = submit(phone, "Compare my calendar", 3)
+    voice_work.submit(phone, "thread", "new-call", "other", 1, "Never mind")
+    assert state(previous)["status"] == "queued"

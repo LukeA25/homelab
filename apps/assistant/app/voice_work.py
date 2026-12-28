@@ -65,7 +65,7 @@ def enqueue(db, device, thread, call, delegation, span, instruction):
     )
     # Resolve an unambiguous stop in the intake transaction, even at worker capacity.
     if re.fullmatch(
-        r"(?:please )?cancel (?:that|the last|my last) (?:request|job)",
+        r"(?:please )?(?:cancel (?:that|the last|my last) (?:request|job)|scratch that|never ?mind|cancel that)",
         instruction.strip().lower().rstrip(".!"),
     ):
         targets = db.execute(
@@ -74,6 +74,26 @@ def enqueue(db, device, thread, call, delegation, span, instruction):
             AND j.status IN ('queued','running') LIMIT 2""",
             (device.id, thread, key),
         ).fetchall()
+        if instruction.lower().strip(" .!") in {
+            "scratch that",
+            "never mind",
+            "nevermind",
+            "cancel that",
+        } and (
+            len(targets) != 1
+            or targets[0]["call"] != call
+            or time.time() - targets[0]["created"] > 45
+            or db.execute(
+                """SELECT 1 FROM jobs WHERE device=? AND session=? AND id!=?
+                AND (status IN ('awaiting_input','awaiting_approval') OR
+                     (kind='voice_work' AND created>?)) LIMIT 1""",
+                (device.id, thread, key, targets[0]["created"]),
+            ).fetchone()
+        ):
+            # It may refer to a reminder, proposal or draft. Let the backend inspect context.
+            if _wake is not None:
+                _wake.set()
+            return key
         if len(targets) == 1 and revise(
             db, device, targets[0]["id"], targets[0]["revision"], thread=thread
         ):

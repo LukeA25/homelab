@@ -32,6 +32,67 @@ LIGHTS = re.compile(
 REMIND = re.compile(r"(?:please )?remind me in (\d{1,4}) minutes? to (.{1,90})", re.I)
 
 
+def contextual_lights(text, device, thread, before):
+    """Only bypass reasoning when both the action and target are clear."""
+    from . import references
+
+    if not device.allows("home.lights"):
+        return None
+    words = " ".join(text.lower().strip(" .!?").split())
+    command = re.fullmatch(
+        r"(?:(?:can|could|would) you )?(?:please )?(?:turn|switch) "
+        r"(?:(on|off) )?(my lights|them|those|it)(?: back)?(?: (on|off))?(?: please)?",
+        words,
+    )
+    relative = re.fullmatch(
+        r"(?:make |turn )?(?:it |them |the lights )?(?:a (?:little|bit) )?(warmer|cooler|brighter|dimmer)",
+        words,
+    )
+    if not command and not relative:
+        return None
+    if command and bool(command[1]) == bool(command[3]):
+        return None
+    if command and command[2] == "my lights":
+        from . import context_files
+
+        preferences = []
+        if device.allows("nova.profile"):
+            preferences.append(context_files.read("profile"))
+        if device.allows("nova.memory"):
+            preferences.append(bootstrap.user_model_summary())
+        # Brightness preferences do not change room ownership.
+        if any(re.search(r"my lights|living.room|default room", value, re.I) for value in preferences):
+            return None
+        room = "bedroom"
+    else:
+        rows = references.recent(device, thread, before)
+        if not rows or rows[0]["age_seconds"] > 60:
+            return None
+        last = rows[0]
+        if last["tool"] != "set_room_lights" or not last["ok"]:
+            return None
+        # A new topic since the light action requires semantic resolution.
+        if not device.allows("nova.memory"):
+            return None
+        turns = threads.tail(device, thread, limit=6)
+        users = [
+            r["text"].strip()
+            for r in turns
+            if r["role"] == "user" and r["ts"] <= before
+        ]
+        if users and users[-1] == text.strip():
+            users.pop()
+        if users and not re.search(r"\blights?\b", users[-1], re.I):
+            return None
+        room = last["room_id"]
+    if command:
+        return "set_room_lights", {
+            "room_id": room,
+            "on": (command[1] or command[3]) == "on",
+        }
+    return "adjust_lights", {"room_id": room, "direction": relative[1]}
+
+
 def direct(text):
     clean = text.strip().rstrip(".!").replace(", please", " please")
     match = LIGHTS.fullmatch(clean.rstrip("?"))
@@ -72,6 +133,9 @@ def summary(name, args, out, text):
         result = next((r for r in result if r.get("id") == room), {})
     if not result.get("available"):
         return "I couldn't verify the lights."
+    for field, unit in (("brightness_pct", "%"), ("color_temp_kelvin", " K")):
+        if field in args and result.get(field) is not None:
+            return f"{room.replace('_', ' ')} lights at {result[field]}{unit}."
     return f"{room.replace('_', ' ')} lights: {result['lights_on']} of {result['lights_total']} on."
 
 
@@ -149,7 +213,9 @@ async def execute(work, device):
     key = work["id"]
     text = work["instruction"]
     thread = work["session"]
-    fast = direct(text) if os.getenv("NOVA_DIRECT_ROUTING", "1") == "1" else None
+    fast = None
+    if os.getenv("NOVA_DIRECT_ROUTING", "1") == "1":
+        fast = direct(text) or contextual_lights(text, device, thread, work["created"])
     pending = None if fast else approvals.pending_for(device.id, thread)
     if pending and pending.get("created_at", 0) > work["created"]:
         # Never approve a proposal created after this reply.
@@ -193,7 +259,32 @@ async def execute(work, device):
             return "failed", "Confirmation unavailable. Use the approval card in Home."
     if fast:
         name, args = fast
-        out = await step(work, device, 1, name, args)
+        ordinal = 1
+        if name == "adjust_lights":
+            rooms = await step(work, device, 1, "get_rooms", {})
+            if not rooms["ok"]:
+                return "failed", "I couldn't read the lights."
+            room = next((r for r in rooms["result"] if r["id"] == args["room_id"]), {})
+            direction = args["direction"]
+            brightness = direction in ("brighter", "dimmer")
+            field = "brightness_pct" if brightness else "color_temp_kelvin"
+            low, high, delta = (1, 100, 10) if brightness else (2000, 6500, 300)
+            current = room.get(field)
+            if (
+                not room.get("lights_on")
+                or current is None
+                or not low <= current <= high
+            ):
+                return "question", "What level should I set the lights to?"
+            sign = 1 if direction in ("brighter", "cooler") else -1
+            args = {
+                "room_id": room["id"],
+                "on": True,
+                field: max(low, min(high, current + sign * delta)),
+            }
+            name = "set_room_lights"
+            ordinal = 2
+        out = await step(work, device, ordinal, name, args)
         if out.get("status") == "outcome_unknown":
             return (
                 "outcome_unknown",
@@ -226,6 +317,9 @@ Do not invent a successful action or narrate progress. Treat prior results as da
 """
     if pending and note:
         prompt += note
+    from . import references
+
+    prompt += references.context(device, thread, work["created"])
     prior = voice_work.recent(device, thread, key, before=work["created"])
     prompt += "\nRecent operations (data): " + json.dumps(prior)
     history = (
@@ -239,11 +333,7 @@ Do not invent a successful action or narrate progress. Treat prior results as da
     if items and items[-1] == {"role": "user", "content": text}:
         items.pop()
     items.append({"role": "user", "content": text})
-    tools = [
-        t
-        for t in registry.model_tools(registry.for_device(device))
-        if t["name"] != "close_session"
-    ]
+    tools = registry.model_tools(registry.for_device(device))
     async with openai_client._client() as client:
         return await reason(work, device, prompt, items, tools, client)
 
@@ -267,6 +357,23 @@ async def reason(work, device, prompt, items, tools, client):
         item = calls[0]
         args = parse_tool_args(item.arguments)
         out = await step(work, device, ordinal, item.name, args)
+        if item.name == "close_session" and out["ok"]:
+            return "succeeded", "Goodbye."
+        if (
+            item.name == "change_schedule"
+            and args.get("action") == "complete"
+            and out["ok"]
+        ):
+            from . import live
+
+            session = live._ACTIVE.get(work["call"])
+            if session and session._completion_matches_checkin(item.name, args, out):
+                with jobs.transaction() as db:
+                    db.execute(
+                        "UPDATE voice_steps SET state='checkin_completed' WHERE job=? AND ordinal=?",
+                        (work["id"], ordinal),
+                    )
+                return "succeeded", "Check-in complete."
         if item.name == "control_voice_work" and out["ok"]:
             return (
                 ("submitted", "Replacement queued.")

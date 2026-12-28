@@ -61,6 +61,12 @@ This trades provider-managed context for control over latency, task lifetime and
 - **Proposed performance gate** — p95 delegation-to-durable-accept under 250 ms locally, dispatch before acknowledgment on at least 90% of clear commands, no routine preamble in the scripted fast path, and at least 25% lower median speech-end-to-confirmed-effect on matched simple commands. Keep second-turn p95 within 500 ms of idle and p95 result-to-append under 500 ms when speech is clear. Compare costs and cold startup against baseline. Investigate any regression before expansion. Report provider delay separately without removing it from end-to-end numbers.
 - **Phone gate A01/A02/A24** — start a 15-second job, ask an unrelated question and issue a second action before it ends. Hear the answer and second result first, then the first result automatically. Interrupt speech mid-answer, correct a reminder time, cancel another queued job, leave a protected request pending and continue talking. Reconnect twice and switch to text. Verify effect counts, correct references, no cross-device exposure and no duplicate speech in normal delivery. Repeat with a provider timeout and engine outage.
 
+### 6.1.1 · Conversational inference
+
+Use the current request, prior turns, scoped references, app lookups and learned preferences to supply details. Verify material ambiguities, calendar conflicts and protected actions. The gateway keeps up to six recent tool references per prompt for 15 minutes within the originating device and thread. The in-memory cache clears on restart. Durable jobs and conversation history continue to support reconnect. Capture supported recurring preferences in the existing post-session memory pass.
+
+For phone acceptance, create an assignment by subject, say “remind me about it in ten”, adjust the last room's lights, change topics, then check that pronouns resolve appropriately. Check a calendar conflict, correct one ledger field on a test entry, and repeat a set in an active workout. Preserve the existing 6.1 overlap and recovery gates.
+
 ## 6.2 · Planning evidence and simulation
 
 **Depends on 6.1.** Implement a shared, scoped read model in `agenda.py`, `availability.py`, `facts.py`, `event_runs.py` and domain adapters. Current event_runs.tick sends up to 40 calendar events and leaves goals and timeline empty. Its structured decision only selects notify/reason/skip and a time. Keep that simple path for existing reminders.

@@ -57,3 +57,33 @@ async def test_telemetry_stale_and_missing_sensor(routes):
     assert stats["cpu_pct"] == 92 and stats["cpu_temperature_c"] is None
     with pytest.raises(ValueError):
         await monitoring.system_health({}, None)
+
+
+@pytest.mark.asyncio
+async def test_course_subject_and_collision(routes):
+    calls, responses = routes
+    courses = [{"code": "MATH 2810", "name": "Calculus"}]
+    responses.extend([(200, {"courses": courses}), (201, {"id": 7})])
+    result = await homework.create_assignment("Quiz", "my math class", "2030-01-01")
+    assert result["id"] == 7 and b"MATH 2810" in calls[-1].content
+    courses.append({"code": "MATH 2820", "name": "Analysis"})
+    responses.append((200, {"courses": courses}))
+    result = await homework.create_assignment("Quiz", "math", "2030-01-01")
+    assert "2810" in result["question"] and "2820" in result["question"]
+    assert calls[-1].method == "GET"
+
+
+@pytest.mark.asyncio
+async def test_another_set_uses_same_session_and_revision(routes, monkeypatch):
+    import json
+    calls, responses = routes
+    events = [{"kind": "start", "session": "s"},
+              {"kind": "set", "session": "s", "load": 65, "exercise": "press", "warm": False, "reps": 10}]
+    args = dict(session="s", revision=2, reps=8, repeat_previous=True)
+    responses.extend([(200, events), (200, {"revision": 3})])
+    await gym.journal(args, None)
+    event = json.loads(calls[-1].content)["event"]
+    assert (event["load"],event["reps"],event["exercise"]) == (65,8,"press")
+    responses.append((200, events + [{"kind": "undo", "session": "s"}]))
+    assert not (await gym.journal(args, None))["ok"]
+    assert calls[-1].method == "GET"

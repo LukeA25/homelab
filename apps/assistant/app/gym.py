@@ -39,8 +39,16 @@ async def journal(args, ctx):
         session = active["session"] if active and active["kind"] == "start" else None
         if not args:
             return {"revision": len(events), "active_session": session,
-                    "recent": [{k: row[k] for k in ("id", "session", "kind", "at", "exercise", "load", "reps")
+                    "recent": [{k: row[k] for k in ("id", "session", "kind", "at", "exercise", "load", "reps", "warm")
                                 if k in row} for row in events[-12:]]}
+        if "reps" in args and args.get("repeat_previous"):
+            prior = next((r for r in reversed(events) if r.get("session")==session
+                          and r["kind"] in ("set","finish","start","undo","correct","begin")), None)
+            if not session or not prior or prior["kind"] != "set":
+                return {"ok": False, "error": "No prior set in the current session."}
+            args = {**{k: prior[k] for k in ("exercise","load","warm") if k in prior}, **args}
+        if "reps" in args and not all(k in args for k in ("exercise","load","warm")):
+            return {"ok": False, "error": "Missing set details."}
         if args["revision"] != len(events) or ("exercise" in args and session != args["session"]):
             return {"ok": False, "error": "Journal changed. Read the latest activity first."}
         key = str(uuid4())

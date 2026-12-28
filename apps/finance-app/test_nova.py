@@ -27,6 +27,10 @@ def test_local_ledger(tmp_path, monkeypatch):
         key = client.post("/api/nova/add", json=item).json()["id"]
         assert client.post("/api/nova/edit", json=dict(item, amount=5, transaction_id=key)).is_success
         assert client.post("/api/nova/transactions", json={}).json()["transactions"][0]["amount"] == 5
+        assert client.post("/api/nova/edit", json={"transaction_id": key, "amount": 15}).is_success
+        row = client.post("/api/nova/transactions", json={}).json()["transactions"][0]
+        assert (row["name"], row["date"], row["amount"]) == ("Fixture", item["date"], 15)
+        assert client.post("/api/nova/edit", json={"transaction_id": key}).status_code == 422
         assert client.post("/api/nova/delete", json={"transaction_id": key}).is_success
         with Session(engine) as session:
             session.add(Transaction(id="imported", date=item["date"], source="plaid"))

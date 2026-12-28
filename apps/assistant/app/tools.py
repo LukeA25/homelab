@@ -238,6 +238,8 @@ async def _control_voice_work(args,ctx):
 async def _close_session(args, ctx):
     from . import ending
     intent = ending.intent(ctx.user_text)
+    if not intent and ending.safe_model_wrap_up(ctx.user_text):
+        intent = "wrap_up"
     if not ctx.session_id or not intent or (
         intent == "wrap_up" and approvals.pending_for(ctx.device.id, ctx.session_id)
     ):
@@ -301,7 +303,7 @@ HANDLERS: dict[str, Handler] = {
     "apply_scene": lambda args, ctx: ha.apply_scene(args["scene"]),
     "set_tv_app": lambda args, ctx: ha.set_tv_app(args["app"]),
     "get_weather": _noargs(ha.get_weather),
-    "list_homework": _noargs(homework.list_assignments),
+    "list_homework": lambda args, ctx: homework.list_assignments(**args),
     "add_homework": _add_homework,
     "get_gym_goals": _noargs(gym.goals),
     "get_gym_weekly_review": _noargs(gym.weekly_review),

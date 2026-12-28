@@ -516,7 +516,8 @@ async def _start(device: Device, sdp: str, *, voice: str | None = None, checkin=
         chat.close_text(key)
     conv_id = sessions.create("live", device.id, thread=key)
     from . import calendar_drafts
-    context = threads.context(device, key) + calendar_drafts.context(device,key)
+    from . import references
+    context = threads.context(device, key) + calendar_drafts.context(device,key) + references.context(device,key)
     if checkin:
         context += invitations.conversation_context(checkin)
     brief = bootstrap.briefing(device)
