@@ -14,7 +14,7 @@ Luke split this phase on 2026-12-28. The part that protects existing work comes 
 | `main` brought up to date | Pending |
 | Scheduled backups off the NOVA disk | Pending Luke's choice of destination |
 
-The repository stays public by Luke's decision. Anything private belongs outside it.
+The repository stays public by Luke's decision. It is view only for everyone else: pull requests are limited to collaborators, and issues, projects and the wiki are off. Anything private belongs outside it.
 
 ## After the iPhone app
 
