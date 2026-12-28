@@ -1,6 +1,19 @@
 # Phase 6 · Conversational execution, proactive planning and generative visuals
 
-6.1 implementation under test · 2026-12-26 · based on 516eb07 and the [build ledger](BUILD_STATUS.md). Phase 5 accepted with the recorded device deferrals. Luke authorized 6.1 implementation and testing. Later milestones remain planned. Follow [V2](../../NOVA_V2_ARCHITECTURE_AND_IMPLEMENTATION.md) §§2, 4, 5.3, 7, Phase 6 and Appendix A. Proposed names, limits and performance targets below are review decisions.
+Phase 5 was accepted with the recorded device deferrals. Luke authorized 6.1 implementation and testing. Follow [V2](../../NOVA_V2_ARCHITECTURE_AND_IMPLEMENTATION.md) §§2, 4, 5.3, 7, Phase 6 and Appendix A. The [build ledger](BUILD_STATUS.md) records source changes, tests, deployments and device evidence. Proposed names, limits and performance targets below remain subject to review.
+
+## Status and implementation order
+
+| Milestone | Scope | Status |
+|---|---|---|
+| 6.1 | Run voice and backend work concurrently, with automatic result delivery | Deployed to the primary iPhone. Conversational inference and acknowledgment timing accepted. The remaining phone and recovery checks are listed in 6.1d. |
+| 6.2 | Build scoped planning context and an isolated simulation harness | Planned after the 6.1 gate |
+| 6.3 | Add personalized proactive reasoning passes and check-ins | Planned after 6.2 |
+| 6.4 | Generate and revise shared visuals by voice and text | Planned after 6.1 and 6.2 |
+| 6.5 | Add interactive visuals with isolated rendering | Planned after 6.4 |
+| 6.6 | Verify the release and recovery path and review readiness for Phase 7 | Planned after the earlier milestones |
+
+Luke found the acknowledgment timing good and some short phrases forced. If speech is tuned later, let the phrasing fit the request without a fixed word or line limit. After the NOVA V2 plan, Luke may evaluate a voice pipeline with separate speech recognition, language model and text-to-speech components.
 
 ## 6.1 · Separate voice from execution first
 
@@ -11,7 +24,7 @@
 See the [6.1 test record](BUILD_STATUS.md#phase-61--asynchronous-voice-candidate) for measured results and remaining gates. Run `python scripts/nova-voice-bench.py` in the assistant Python environment for a repeatable offline latency check. It creates temporary stores and substitutes the light adapter. It measures local events only.
 
 - Empty `NOVA_CLIENT_DELEGATION` keeps Responses mode. Use an enrolled device ID or `primary` for the selected push device on a paired schema 6 release. Selection requires a durable conversation thread. A change applies at session creation. `NOVA_DIRECT_ROUTING=0` disables the shortcut for lights and relative reminders independently.
-- Acknowledgment suppression is immediate. An operation becomes durable after transcript intake. Allow 320 ms of quiet for trailing words and up to 1.5 s for missing fragments. A disconnected, incomplete utterance must be repeated. WebRTC tests observed transcript deltas without reliable speech boundary events.
+- Client delegation permits a brief native acknowledgment while work runs. If a result is ready, go straight to the outcome. An operation becomes durable after transcript intake. Allow 320 ms of quiet for trailing words and up to 1.5 s for missing fragments. A disconnected, incomplete utterance must be repeated. WebRTC tests observed transcript deltas without reliable speech boundary events.
 - The gateway claims up to three jobs per device and eight overall. Each has a 120 s deadline within a fenced 150 s lease. Stale queued jobs expire after five minutes. Steps in one delegation use serial confirmed outputs. Different jobs overlap with application-level write locks. No general cross-job dependency graph or distributed transaction exists. Interrupted writes require reconciliation before retry.
 - Home can inspect a private request via GET /api/v2/jobs/{id}/result. POST /api/v2/jobs/{id}/amend accepts revision and instruction with Idempotency-Key. An amendment cancels the old revision and queues a replacement atomically. Cancellation ends before first write submission. Approval and calendar draft cards keep separate decision state. Resolve multiple open proposals by card.
 - Completed results wait for an idle matching device and thread for up to 15 minutes. Provider acknowledgment confirms injection only. An uncertain injection stays visible in Home without automatic replay. Request and result text in voice_work is cleared after a day by hourly cleanup. Conversation and audit retention remain separate.
@@ -19,7 +32,7 @@ See the [6.1 test record](BUILD_STATUS.md#phase-61--asynchronous-voice-candidate
 
 ### Decision and evidence
 
-Today `apps/assistant/app/live.py` opens WebRTC with Responses delegation to Luna, the scoped registry and parallel_tool_calls disabled. The sideband creates asyncio tasks, but each tool result and response.create continues a backend response. Finalization cancels outstanding tool tasks. Transcript flushing can await approval reasoning. The current design already overlaps some work. A parallel-calls toggle alone leaves the work tied to the call.
+The Responses baseline in `apps/assistant/app/live.py` opens WebRTC with delegation to Luna, the scoped registry and parallel_tool_calls disabled. The sideband creates asyncio tasks, but each tool result and response.create continues a backend response. Finalization cancels outstanding tool tasks. Transcript flushing can await approval reasoning. The baseline already overlaps some work. A parallel-calls toggle alone leaves the work tied to the call.
 
 **Recommend native client delegation backed by durable NOVA jobs.** The one general-purpose handoff is GPT-Live’s own delegation action. GPT-Live-1.2 handles speech and can delegate or end the call. Only the backend can invoke functions. With client delegation the gateway receives session.delegation.created with an ID, target and time offset. The event supplies neither an instruction string nor caller audio. Preserve the caller’s concise words and attach context locally. Avoid a model call just to restate them. [GPT-Live-1.2 system card](https://deploymentsafety.openai.com/gpt-live-1-2) · [Delegation and tools](https://developers.openai.com/api/docs/guides/live-delegation)
 

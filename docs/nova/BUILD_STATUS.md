@@ -400,3 +400,15 @@ Compared both modes on release 4ea235f using the same synthetic speech per reque
 | Reminder tomorrow morning | 1.48 | 2.52 | 0.70 | 4.46 | 3.09 | 4.46 |
 
 The older mode spoke an acknowledgment during execution. The new mode waited for the result in both trials. The earlier overlap test remains distinct. A second light action took 0.47 s in client mode and 7.10 s in Responses while a 12 s lookup ran. These samples support a latency tradeoff and cannot establish a phone percentile. No runtime changes in this investigation. Phase 6.1 remains open for latency review.
+
+### 6.1 voice acknowledgments · 2026-12-28
+
+**Source** — Revision `5382f4e` allows the provider's native acknowledgment while delegation runs. Guidance calls for one short, varied acknowledgment when work is still pending and a direct result when ready.
+
+**Tests** — Isolated WebRTC samples put reminder first audio at about 2.57 s with native acknowledgments versus 5.59 s with suppression. Simulated lights first audio was about 2.9 s in both modes. The smoke suite passed 173 tests plus the backup rehearsal and deploy guard.
+
+**Deployment** — Paired gateway and engine ready on revision `5382f4e`, protocol 3 and schema 6. Gateway health passed, primary phone routing remained active and the local Caddy route returned 401 without credentials. Host DNS did not resolve the Home name during the check, so the proxy check used a local address with the Home hostname. The encrypted checkpoint `~/nova-backups/before-voice-acks-20261228T053408Z.tar.gpg` passed restore and archive comparison. SHA-256 `d0b815056b7eedee8ab6ec15a6834420d7992029ec6f15f3ccf3d7042d2d1b72`. The original image ID could no longer be tagged after rebuilding. Recovery tags `nova-recovery:pre-voice-acks-gateway` and `nova-recovery:pre-voice-acks-engine` were built from the previous source revision `4ea235f`.
+
+**Device** — Luke accepted the acknowledgment update on iPhone. Timing felt good and the behavior worked. Some acknowledgments felt cut short or forced. Future tuning can let the phrasing fit the conversation without a fixed one-word or one-line limit. The acknowledgment item is closed with the deployed behavior.
+
+**Future consideration** — After the current NOVA V2 plan, Luke may evaluate a voice pipeline with separate speech recognition, language model and text-to-speech components.
