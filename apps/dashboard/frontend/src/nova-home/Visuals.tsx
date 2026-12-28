@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Visual } from "../visuals/Visual";
 import type { Block, Spec } from "../visuals/types";
 
 type Source = { name: string; kind: string; observed?: string; calendar?: string };
 type Artifact = { id: string; title: string; revision: number; shown?: number; spec?: Spec; sources?: Source[];
   history: { revision: number; created: number; request: string; changes: string[] }[];
-  building?: { job: string; blocks: Block[] } };
+  building?: Drawing };
+type Drawing = { job: string; id?: string; title: string; blocks: Block[] };
 type Index = { visuals: { id: string; title: string; revision: number; updated: number }[];
   building: { job: string; id: string; request: string }[] };
 
@@ -29,6 +31,11 @@ export function useVisuals() {
   const [art, setArt] = useState<Artifact>();
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  // The last visual stays one tap away after it is closed.
+  const [last, setLast] = useState<{ id: string; title: string }>();
+  // Set while a visual is drawn in front of the reader. Saved visuals open without replaying.
+  const [live, setLive] = useState(false);
+  const asked = useRef<string>();
   const seen = useRef(new Set<string>());
   const wanted = useRef<{ id: string; revision?: number }>();
   const latest = useRef(0);
@@ -38,13 +45,18 @@ export function useVisuals() {
     const mine = ++latest.current;
     try {
       const next: Artifact = await api("/" + id + (revision ? "?revision=" + revision : ""));
-      if (mine === latest.current) { setArt(next); setError(""); }
+      if (mine !== latest.current) return;
+      // The stream may already be ahead of this answer.
+      setArt(old => next.building && old?.building?.job === next.building.job && old.building.blocks.length ? { ...next, building: old.building } : next);
+      setLast({ id, title: next.title });
+      setError("");
     } catch (e) {
       if (mine === latest.current) setError((e as Error).message);
     }
   }, []);
-  const show = useCallback((id: string, revision?: number) => {
-    setOpen(id); setNote(""); setArt(old => old?.id === id ? old : undefined);
+  const show = useCallback((id: string, revision?: number, drawing = false) => {
+    setOpen(id); setNote(""); setLive(drawing);
+    setLast(old => old?.id === id ? old : { id, title: "visual" }); setArt(old => old?.id === id ? old : undefined);
     void load(id, revision);
   }, [load]);
 
@@ -55,10 +67,10 @@ export function useVisuals() {
       const fresh = next.building.find(b => !seen.current.has(b.job));
       next.building.forEach(b => seen.current.add(b.job));
       // A new request opens by itself. Closing it is respected while it finishes.
-      if (fresh) return show(fresh.id);
+      if (fresh) return show(fresh.id, undefined, true);
       if (job && !seen.current.has(job.id)) {
         seen.current.add(job.id);
-        if (job.status === "succeeded" && next.visuals[0] && Date.now() / 1000 - job.created < 300) return show(next.visuals[0].id);
+        if (job.status === "succeeded" && next.visuals[0] && Date.now() / 1000 - job.created < 300) return show(next.visuals[0].id, undefined, true);
       }
       if (job && ["failed", "canceled"].includes(job.status))
         setNote(job.status === "canceled" ? "Canceled. The last version is unchanged." : "That could not be drawn. The last version is unchanged.");
@@ -70,18 +82,42 @@ export function useVisuals() {
     void refresh();
     const job = (event: Event) => { const j = (event as CustomEvent).detail; if (j.kind === "visual") void refresh(j); };
     const again = () => void refresh();
+    const drawing = (event: Event) => {
+      const next: Drawing = (event as CustomEvent).detail;
+      if (!seen.current.has(next.job)) { seen.current.add(next.job); show(next.id!, undefined, true); }
+      if (wanted.current?.id !== next.id || wanted.current?.revision) return;
+      setLive(true);
+      setArt(old => ({ ...(old?.id === next.id ? old! : { id: next.id!, title: next.title, revision: 0, history: [] }), building: next }));
+    };
+    const opening = (event: Event) => {
+      const { token, id, revision } = (event as CustomEvent).detail;
+      if (asked.current === token) return;
+      asked.current = token;
+      show(id, revision || undefined);
+    };
+    window.addEventListener("nova-visual", drawing);
+    window.addEventListener("nova-open-visual", opening);
     window.addEventListener("nova-job", job);
     window.addEventListener("nova-jobs", again);
-    return () => { window.removeEventListener("nova-job", job); window.removeEventListener("nova-jobs", again); };
-  }, [refresh]);
+    return () => { window.removeEventListener("nova-job", job); window.removeEventListener("nova-jobs", again);
+      window.removeEventListener("nova-visual", drawing); window.removeEventListener("nova-open-visual", opening); };
+  }, [refresh, show]);
 
   const close = () => { setOpen(undefined); wanted.current = undefined; latest.current++; setArt(undefined); setNote(""); setError(""); };
   const list = () => { close(); setOpen("list"); void refresh(); };
-  return { index, open, art, error, note, show, close, list, refresh, setError, setNote };
+  const toggle = () => open ? close() : last ? show(last.id) : list();
+  return { index, open, art, error, note, live, last, show, close, list, toggle, refresh, setError, setNote };
+}
+
+/** The Home screen is inactive during voice, so voice has its own way back to visuals. */
+export function VoiceVisuals({ state }: { state: ReturnType<typeof useVisuals> }) {
+  const { open, last, toggle } = state;
+  return createPortal(<button type="button" aria-expanded={!!open} aria-label={open ? "Close visual" : last ? "Show " + last.title : "Visuals"}
+    onClick={toggle}>Visuals</button>, document.getElementById("voice-visuals")!);
 }
 
 export function Visuals({ state, thread }: { state: ReturnType<typeof useVisuals>; thread?: string }) {
-  const { index, open, art, error, note, show, close, list, refresh, setError, setNote } = state;
+  const { index, open, art, error, note, live, show, close, list, refresh, setError, setNote } = state;
   const [tall, setTall] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,7 +130,9 @@ export function Visuals({ state, thread }: { state: ReturnType<typeof useVisuals
   }, [open]);
   if (!open) return null;
   const listing = open === "list";
-  const building = art?.building, live = building?.blocks.length ? building.blocks : undefined;
+  const building = art?.building;
+  // While drawing or changing the newest version, show each part as it arrives.
+  const blocks = building?.blocks.length && (!art?.shown || art.shown === art.revision) ? building.blocks : art?.spec?.blocks;
   const version = art?.history.find(h => h.revision === art.shown);
 
   async function send() {
@@ -114,7 +152,7 @@ export function Visuals({ state, thread }: { state: ReturnType<typeof useVisuals
 
   return <section className="visual-sheet" data-tall={tall || listing || undefined} aria-label="Visual">
     <header>
-      <strong>{listing ? "Visuals" : art?.title || "Visual"}</strong>
+      <strong>{listing ? "Visuals" : building?.title || art?.title || "Visual"}</strong>
       {!listing && <button onClick={() => setTall(!tall)}>{tall ? "Smaller" : "Larger"}</button>}
       {!listing && <button onClick={list}>All</button>}
       <button onClick={close}>Close</button>
@@ -123,12 +161,12 @@ export function Visuals({ state, thread }: { state: ReturnType<typeof useVisuals
     {error && <p role="alert">{error}</p>}
     <div className="visual-body">
       {listing && index.building.map(b => <button className="visual-item" key={b.job} onClick={() => show(b.id)}>{b.request}<small>Drawing…</small></button>)}
+      {listing && !!index.visuals.length && <p className="visual-note">Every visual is saved here, including ones from earlier conversations.</p>}
       {listing && index.visuals.map(v => <button className="visual-item" key={v.id} onClick={() => show(v.id)}>{v.title}
         <small>{new Date(v.updated * 1000).toLocaleString()} · Version {v.revision}</small></button>)}
       {listing && !index.visuals.length && !index.building.length && <p>Nothing drawn yet.</p>}
       {!listing && art && <>
-        {art.spec ? <Visual blocks={art.spec.blocks} artifact={art.id} revision={art.shown!} />
-          : live && <Visual blocks={live} artifact={art.id} revision={0} />}
+        {blocks && <Visual key={art.id} blocks={blocks} artifact={art.id} revision={art.shown || 0} live={live} />}
         {!!version?.changes.length && <p className="visual-changes">{version.changes.join(" · ")}</p>}
         {art.spec && <details><summary>Description</summary><p>{art.spec.summary}</p>
           {art.sources?.map(s => <p key={s.name}>Source: {s.name}{s.observed && ", " + new Date(s.observed).toLocaleString()}

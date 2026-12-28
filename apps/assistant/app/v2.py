@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import Field
 
-from . import approvals, auth, devices, dispatch, jobs, migrations, registry, reqctx
+from . import approvals, artifacts, auth, devices, dispatch, jobs, migrations, registry, reqctx
 from .contracts import ActionError, ActionResult, CapabilityDescriptor, Contract, Interaction
 from .contracts import JobSnapshot, JobList, CapabilityList, InteractionList
 from .tools import CallContext
@@ -72,8 +72,24 @@ def snapshot(device=Depends(principal)):
     return jobs.snapshot(device)
 
 
+def visuals(device, sent, opened):
+    """New live drawing states and requests to open a visual, as stream events."""
+    out = []
+    drawing = artifacts.arriving(device)
+    for item in drawing:
+        if sent.get(item["job"], "") != item["preview"]:
+            sent[item["job"]] = item["preview"]
+            out.append(("visual", {"job": item["job"], "id": item["id"]} | artifacts.drawn(item["preview"])))
+    asked = artifacts.opened(device)
+    if asked and asked["token"] != opened:
+        out.append(("open-visual", {k: asked[k] for k in ("token", "id", "revision")}))
+    return out, bool(drawing), asked["token"] if asked else opened
+
+
 async def stream(request, device, cursor):
     heartbeat = 0
+    sent, opened = {}, None
+    draws = artifacts.allowed(device, []) and migrations.active()
     while not await request.is_disconnected():
         active = await asyncio.to_thread(devices.get_active, device.id, allow_legacy=device.legacy)
         if active != device:
@@ -93,7 +109,12 @@ async def stream(request, device, cursor):
             return
         for cursor, item in batch:
             yield f"id: {cursor}\nevent: job\ndata: {json.dumps(item)}\n\n"
-        await asyncio.sleep(1)
+        busy = False
+        if draws:
+            events, busy, opened = await asyncio.to_thread(visuals, device, sent, opened)
+            for name, item in events:
+                yield f"event: {name}\ndata: {json.dumps(item)}\n\n"
+        await asyncio.sleep(artifacts.FRAME if busy else 0.5 if draws else 1)
 
 
 @router.get("/jobs/stream")

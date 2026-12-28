@@ -1,6 +1,6 @@
 import { CheckIns } from "./CheckIns";
 import { Planner } from "./Planner";
-import { useVisuals, Visuals } from "./Visuals";
+import { useVisuals, Visuals, VoiceVisuals } from "./Visuals";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -178,6 +178,7 @@ export function Conversation() {
       <button onClick={visuals.list}>Visuals</button>
       <button onClick={() => {setMode("Usage"); api("usage").then(setUsage).catch(fail);}}>Usage</button>
     </div>
+    <VoiceVisuals state={visuals} />
     {!mode && createPortal(<Visuals state={visuals} />, document.body)}
     {mode && createPortal(<dialog className="conversation" ref={node => {
       if (node && !node.open) node.showModal();
@@ -189,6 +190,7 @@ export function Conversation() {
           if (thread?.checkin) talk.dataset.checkin = thread.checkin;
           close(); talk.click();
         }}>Talk</button>}
+        {mode === "Text" && <button aria-expanded={!!visuals.open} onClick={visuals.toggle}>Visuals</button>}
         <button onClick={close}>Close</button>
       </header>
       {error && <p role="alert">{error}</p>}

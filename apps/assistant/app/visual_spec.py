@@ -34,6 +34,9 @@ MAYBE = {"type": ["number", "null"]}
 NODE = obj(id=TEXT, label=TEXT, detail=TEXT, col=WHOLE, row=WHOLE, shape=one(*SHAPES), tone=one(*TONES),
            icon=one(*ICONS))
 EDGE = obj(id=TEXT, source=TEXT, target=TEXT, label=TEXT, dashed=FLAG, both=FLAG)
+# New diagrams nest each link in the later of its two parts, so a part and its links arrive together.
+LINK = obj(part=TEXT, direction=one("to", "from", "both"), label=TEXT, dashed=FLAG)
+DRAWN = obj(**NODE["properties"], links=many(LINK))
 GROUP = obj(id=TEXT, label=TEXT, nodes=many(TEXT))
 CONTROL = obj(id=TEXT, label=TEXT, kind=one("slider", "choice"), min=NUMBER, max=NUMBER, step=NUMBER, value=NUMBER,
               options=many(TEXT))
@@ -43,8 +46,8 @@ BLOCKS = {
     "timeline": obj(type=one("timeline"), id=TEXT, heading=TEXT,
                     items=many(obj(when=TEXT, label=TEXT, detail=TEXT))),
     "chart": obj(type=one("chart"), id=TEXT, heading=TEXT, form=one("bar", "line", "area"), x_label=TEXT,
-                 y_label=TEXT, unit=TEXT, categories=many(TEXT), series=many(obj(name=TEXT, values=many(MAYBE))),
-                 illustrative=FLAG, note=TEXT),
+                 y_label=TEXT, unit=TEXT, illustrative=FLAG, categories=many(TEXT),
+                 series=many(obj(name=TEXT, values=many(MAYBE))), note=TEXT),
     "diagram": obj(type=one("diagram"), id=TEXT, heading=TEXT, nodes=many(NODE), edges=many(EDGE),
                    groups=many(GROUP)),
     "custom": obj(type=one("custom"), id=TEXT, heading=TEXT, height=WHOLE, alt=TEXT, html=TEXT),
@@ -54,11 +57,13 @@ BLOCKS = {
 
 
 def block_schema(interactive):
-    return {"anyOf": [v for k, v in BLOCKS.items() if interactive or k != "interactive"]}
+    drawn = BLOCKS | {"diagram": obj(type=one("diagram"), id=TEXT, heading=TEXT, nodes=many(DRAWN),
+                                     groups=many(GROUP))}
+    return {"anyOf": [v for k, v in drawn.items() if interactive or k != "interactive"]}
 
 
 def create_schema(interactive):
-    return obj(title=TEXT, summary=TEXT, blocks=many(block_schema(interactive)))
+    return obj(title=TEXT, blocks=many(block_schema(interactive)), summary=TEXT)
 
 
 def edit_schema(interactive):
@@ -70,7 +75,7 @@ def edit_schema(interactive):
         named("set_value", block=TEXT, series=TEXT, category=TEXT, value=MAYBE),
         named("replace_text", block=TEXT, old=TEXT, new=TEXT),
         named("put_block", block=block_schema(interactive)), named("remove_block", id=TEXT),
-        named("set_title", title=TEXT), named("set_summary", summary=TEXT)]}))
+        named("set_title", title=TEXT), named("set_heading", block=TEXT, heading=TEXT), named("set_summary", summary=TEXT)]}))
 
 
 # --- generated markup ------------------------------------------------------------
@@ -218,6 +223,20 @@ def check_chart(block, known):
                                      "or mark the chart illustrative")
 
 
+def reviewed(edges, topology):
+    """Keep only links the reviewed map has, in its direction. An invented link is never shown."""
+    links = {tuple(link[:2]) for link in topology["links"]}
+    kept = []
+    for edge in edges:
+        pair = edge["source"], edge["target"]
+        if pair not in links and pair[::-1] in links:
+            edge = edge | {"source": pair[1], "target": pair[0]}
+        elif pair not in links:
+            continue
+        kept.append(edge)
+    return kept
+
+
 def check_diagram(block, topology):
     nodes, edges, groups = block["nodes"], block["edges"], block["groups"]
     if not 1 <= len(nodes) <= 40 or len(edges) > 80 or len(groups) > 8:
@@ -244,14 +263,12 @@ def check_diagram(block, topology):
         if not group["nodes"] or not set(group["nodes"]) <= keys:
             raise ValueError(f"group {group['id']} lists an unknown node")
     if topology:
-        links = {tuple(link[:2]) for link in topology["links"]}
         if extra := keys - topology["nodes"].keys():
             raise ValueError(f"{sorted(extra)[0]} is not in the reviewed topology. "
                              f"Node ids must be from {', '.join(topology['nodes'])}")
-        for edge in edges:
-            pair = edge["source"], edge["target"]
-            if pair not in links and not (edge["both"] and pair[::-1] in links):
-                raise ValueError(f"the topology has no link from {pair[0]} to {pair[1]}")
+        block["edges"] = reviewed(edges, topology)
+        if len(nodes) > 1 and not block["edges"]:
+            raise ValueError("none of the links are in the reviewed topology")
 
 
 def check_controls(block):
@@ -310,13 +327,34 @@ def check_block(block, *, known=None, topology=None, interactive=False):
     return block
 
 
+def expand(block):
+    """Turn links nested in parts into the stored edges."""
+    if block.get("type") != "diagram":
+        return block
+    nodes, edges = [], list(block.get("edges", []))
+    used = {e["id"] for e in edges}
+    for node in block.get("nodes", []):
+        nodes.append({k: v for k, v in node.items() if k != "links"})
+        for link in node.get("links", []):
+            if set(LINK["properties"]) - link.keys() or "id" not in node:
+                continue  # Still arriving. A finished answer always has every field.
+            ends = (link["part"], node["id"]) if link["direction"] == "from" else (node["id"], link["part"])
+            key = base = f"{ends[0]}-{ends[1]}"[:36]
+            count = 2
+            while key in used:
+                key, count = f"{base}-{count}", count + 1
+            used.add(key)
+            edges.append({"id": key, "source": ends[0], "target": ends[1], "label": link["label"],
+                          "dashed": link["dashed"], "both": link["direction"] == "both"})
+    return block | {"nodes": nodes, "edges": edges}
+
+
 def check(spec, **limits):
     short(spec["title"], 80, "title")
     short(spec["summary"], 800, "summary")
     if not 1 <= len(spec["blocks"]) <= MAX_BLOCKS:
         raise ValueError(f"use 1 to {MAX_BLOCKS} blocks")
-    for block in spec["blocks"]:
-        check_block(block, **limits)
+    spec["blocks"] = [check_block(expand(block), **limits) for block in spec["blocks"]]
     unique(spec["blocks"], "block")
     if len(json.dumps(spec)) > MAX_BYTES:
         raise ValueError("the visual is too large")
@@ -327,20 +365,130 @@ def digest(spec):
     return sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
 
 
-def partial(text):
-    """Complete blocks from a JSON answer that is still arriving."""
-    match = re.search(r'"blocks"\s*:\s*\[', text)
-    if not match:
-        return []
-    decoder, at, found = json.JSONDecoder(), match.end(), []
-    while True:
-        while at < len(text) and text[at] in " \n\r\t,":
-            at += 1
+# --- answers that are still arriving ------------------------------------------------
+
+GAP = re.compile(r"[\s,:]*")
+SCALAR = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null")
+NOTHING = object()
+
+
+def arriving(text):
+    """Read unfinished JSON. Strings and numbers count only once they are complete."""
+    def value(at):
+        at = GAP.match(text, at).end()
+        if at >= len(text):
+            return NOTHING, at, False
+        if text[at] == '"':
+            try:
+                return *json.decoder.scanstring(text, at + 1), True
+            except ValueError:
+                return NOTHING, at, False
+        if text[at] not in "{[":
+            found = SCALAR.match(text, at)
+            if not found or found.end() == len(text):
+                return NOTHING, at, False
+            return json.loads(found[0]), found.end(), True
+        keyed, at = text[at] == "{", at + 1
+        out = {} if keyed else []
+        while True:
+            at = GAP.match(text, at).end()
+            if at < len(text) and text[at] in "}]":
+                return out, at + 1, True
+            key = None
+            if keyed:
+                key, at, done = value(at)
+                if not done:
+                    return out, at, False
+            item, at, done = value(at)
+            if item is not NOTHING:
+                if keyed:
+                    out[key] = item
+                else:
+                    out.append(item)
+            if not done:
+                return out, at, False
+
+    found = value(0)[0]
+    return found if isinstance(found, dict) else {}
+
+
+def sketch(block, *, known=None, topology=None, interactive=False):
+    """The part of an arriving block that can be shown now, or None."""
+    kind = block.get("type")
+    if kind not in BLOCKS or not KEY.fullmatch(str(block.get("id", ""))) or len(str(block.get("heading", ""))) > 100:
+        return None
+    block = expand({"heading": ""} | block)
+    try:
+        return check_block(copy.deepcopy(block), known=known, topology=topology, interactive=interactive)
+    except (ValueError, KeyError, TypeError):
+        pass
+    base = {"type": kind, "id": block["id"], "heading": block["heading"]}
+    if kind == "diagram":
+        return base | tidy(block, topology)
+    if kind in ("custom", "interactive"):
+        return base | {"type": "pending"}
+    draft = {k: "" for k in BLOCKS[kind]["properties"]} | block
+    if kind == "chart":
+        size = len(block.get("categories", []))
+        draft |= {"illustrative": block.get("illustrative", False), "series": [
+            s | {"values": (s["values"] + [None] * size)[:size]} for s in block.get("series", []) if s.get("values")]}
+    elif kind == "table":
+        draft["rows"] = [r for r in block.get("rows", []) if len(r) == len(block["columns"])]
+    elif kind == "timeline":
+        draft["items"] = [i for i in block.get("items", []) if len(i) == 3]
+    try:
+        return check_block(draft, known=known, interactive=interactive)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def tidy(block, topology=None):
+    """Complete parts of a diagram, with links and groups whose parts are already there."""
+    nodes, seen = [], set()
+    for node in block.get("nodes", []):
+        if (NODE["properties"].keys() <= node.keys() and node["id"] not in seen and len(node["label"]) <= 40
+                and 0 <= node["col"] <= 11 and 0 <= node["row"] <= 23
+                and (not topology or node["id"] in topology["nodes"])):
+            nodes.append(node)
+            seen.add(node["id"])
+    edges = [e for e in block.get("edges", []) if EDGE["properties"].keys() <= e.keys()
+             and {e["source"], e["target"]} <= seen and e["source"] != e["target"]]
+    if topology:
+        edges = reviewed(edges, topology)
+    groups = [g | {"nodes": inside} for g in block.get("groups", []) if g.get("label")
+              and (inside := [n for n in g.get("nodes", []) if n in seen])]
+    return {"nodes": nodes[:40], "edges": edges[:80], "groups": groups[:8]}
+
+
+def preview(text, current=None, **limits):
+    """What to show while an answer arrives, as a title and blocks."""
+    answer = arriving(text)
+    if not current:
+        blocks = [b for b in (sketch(b, **limits) for b in answer.get("blocks", [])[:MAX_BLOCKS]) if b]
+        return {"title": str(answer.get("title", ""))[:80], "blocks": blocks}
+    shown = copy.deepcopy(current)
+    for edit in answer.get("edits", [])[:60]:
         try:
-            item, at = decoder.raw_decode(text, at)
-        except ValueError:
-            return found
-        found.append(item)
+            if edit.get("op") == "put_block":
+                if block := sketch(edit["block"], **limits):
+                    place(shown["blocks"], block)
+            else:
+                shown = apply(shown, [edit])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue  # Not complete yet, or it will be rejected with the finished answer.
+    before = {b["id"]: b for b in current["blocks"]}
+    blocks = []
+    for block in shown["blocks"]:
+        old = before.get(block["id"])
+        if block["type"] == "diagram":
+            block = block | tidy(block)
+        elif block != old and block["type"] != "pending":
+            # Changed content is checked like new content. Until it passes, the last version stays.
+            block = sketch(block, **limits)
+            block = old if old and (not block or block["type"] == "pending") else block
+        if block:
+            blocks.append(block)
+    return {"title": shown["title"], "blocks": blocks}
 
 
 # --- edits -------------------------------------------------------------------------
@@ -353,9 +501,8 @@ def place(items, item):
     items.append(item)
 
 
-def drop(items, key, name):
-    if key not in {i["id"] for i in items}:
-        raise ValueError(f"no {name} called {key}")
+def drop(items, key):
+    """Removing something already gone is fine. Removing a part also removes its links and empty groups."""
     items[:] = [i for i in items if i["id"] != key]
 
 
@@ -375,25 +522,26 @@ def apply(spec, edits):
         op = edit["op"]
         if op == "set_title":
             new["title"] = edit["title"]
+        elif op == "set_heading":
+            block(edit["block"])["heading"] = edit["heading"]
         elif op == "set_summary":
             new["summary"] = edit["summary"]
         elif op == "put_block":
-            place(new["blocks"], edit["block"])
+            place(new["blocks"], expand(edit["block"]))
         elif op == "remove_block":
-            drop(new["blocks"], edit["id"], "block")
+            drop(new["blocks"], edit["id"])
         elif op in ("put_node", "put_edge", "put_group"):
             kind = op[4:]
             place(block(edit["block"], "diagram")[kind + "s"], edit[kind])
         elif op == "remove_node":
             target = block(edit["block"], "diagram")
-            drop(target["nodes"], edit["id"], "node")
+            drop(target["nodes"], edit["id"])
             target["edges"] = [e for e in target["edges"] if edit["id"] not in (e["source"], e["target"])]
             for group in target["groups"]:
                 group["nodes"] = [n for n in group["nodes"] if n != edit["id"]]
             target["groups"] = [g for g in target["groups"] if g["nodes"]]
         elif op in ("remove_edge", "remove_group"):
-            kind = op[7:]
-            drop(block(edit["block"], "diagram")[kind + "s"], edit["id"], kind)
+            drop(block(edit["block"], "diagram")[op[7:] + "s"], edit["id"])
         elif op == "set_value":
             target = block(edit["block"], "chart")
             series = next((s for s in target["series"] if s["name"] == edit["series"]), None)
@@ -403,8 +551,11 @@ def apply(spec, edits):
         elif op == "replace_text":
             target = block(edit["block"])
             field = {"custom": "html", "interactive": "program", "text": "body"}.get(target["type"])
-            if not field or not edit["old"] or target[field].count(edit["old"]) != 1:
-                raise ValueError("replace_text needs one exact match")
+            if not field:
+                raise ValueError(f"replace_text works only in custom, interactive and text blocks. {edit['block']} is a "
+                                 f"{target['type']}, so change it with the put and set edits")
+            if not edit["old"] or target[field].count(edit["old"]) != 1:
+                raise ValueError("replace_text needs old to match exactly once")
             target[field] = target[field].replace(edit["old"], edit["new"])
         else:
             raise ValueError("unknown edit")

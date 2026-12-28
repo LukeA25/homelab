@@ -10,8 +10,12 @@ const page = (policy, head, body) => `<!doctype html><html lang="en"><head><meta
 <meta name="viewport" content="width=device-width">${head}</head><body>${body}</body></html>`;
 
 /** Scripts stay off entirely, so markup cannot run even if validation missed something. */
-export function staticDocument(html) {
-  return page("style-src 'unsafe-inline'", `<style>${theme}</style>`, html);
+export function staticDocument(html, reveal) {
+  // A new illustration comes in piece by piece. Only opacity changes, so drawn transforms stay intact.
+  const steps = Array.from({ length: 24 }, (_, i) => `svg>:nth-child(${i + 1}){animation-delay:${i * 110}ms}`).join("");
+  const motion = reveal ? `@media (prefers-reduced-motion:no-preference){svg>*{animation:arrive .5s ease-out backwards}
+${steps}svg>:nth-child(n+25){animation-delay:2.7s}}@keyframes arrive{from{opacity:0}}` : "";
+  return page("style-src 'unsafe-inline'", `<style>${theme}${motion}</style>`, html);
 }
 
 /* Runs first in every worker. It keeps private copies of what it needs, then removes the rest. */

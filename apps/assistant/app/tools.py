@@ -270,6 +270,7 @@ HANDLERS: dict[str, Handler] = {
     "create_visual": artifacts.create_tool,
     "revise_visual": artifacts.revise_tool,
     "list_visuals": artifacts.list_tool,
+    "show_visual": artifacts.show_tool,
     "cancel_visual": artifacts.cancel_tool,
     "review_day": evidence.review,
     "inspect_checkins": passes.inspect,

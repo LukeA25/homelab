@@ -14,7 +14,9 @@ const bundle = await build({ stdin: { resolveDir: import.meta.dirname, loader: "
   import { Visual } from "./src/visuals/Visual";
   let root;
   window.draw = (blocks, revision = 1) => { root?.unmount(); root = createRoot(document.getElementById("app"));
-    root.render(<Visual blocks={blocks} artifact="art_test" revision={revision} />); };` },
+    root.render(<Visual blocks={blocks} artifact="art_test" revision={revision} />); };
+  window.change = (blocks, revision = 1) => root.render(<Visual blocks={blocks} artifact="art_test" revision={revision} live />);
+  window.begin = () => { root?.unmount(); root = createRoot(document.getElementById("app")); };` },
   bundle: true, write: false, outdir: "/out", minify: true, jsx: "automatic", target: ["es2020", "safari14"],
   define: { "process.env.NODE_ENV": '"production"' } });
 const text = ext => bundle.outputFiles.find(f => f.path.endsWith(ext)).text;
@@ -151,6 +153,62 @@ if (samples) for (const [name, item] of Object.entries(JSON.parse(readFileSync(s
 }
 const surprises = errors.filter(e => !/reading 'map'|null/.test(e));
 check("no page errors", surprises.length === 0, surprises.slice(0, 2).join(" | "));
+// Live drawing. Parts arrive one at a time, then an edit moves, adds and removes some.
+const part = (id, col, row, tone = "mint") => ({ id, label: id, detail: "", col, row, shape: "box", tone, icon: "server" });
+const tie = (source, target) => ({ id: source + "-" + target, source, target, label: "asks", dashed: false, both: false });
+const map = (nodes, edges, groups = []) => [{ type: "diagram", id: "m", heading: "Flow", nodes, edges, groups }];
+const spots = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".viz-node")].map(n => {
+  const [, x, y, k] = n.getAttribute("transform").match(/translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)/).map(Number);
+  return [n.getAttribute("aria-label"), { x, y, k, shown: Number(n.style.opacity || 1) }]; })));
+const [a, b, c, d] = [part("Browser", 1, 0), part("Balancer", 1, 1), part("One", 0, 2), part("Two", 2, 2)];
+await page.evaluate(() => begin());
+const growth = await page.evaluate(v => new Promise(done => {
+  const seen = [], until = performance.now() + 1500;
+  change(v);
+  const look = () => { const n = document.querySelector(".viz-node"); if (n) seen.push(Number(n.style.opacity || 1));
+    performance.now() < until ? requestAnimationFrame(look) : done(seen); };
+  requestAnimationFrame(look);
+}), map([a], []));
+check("a new part grows in", growth[0] < 1 && growth.every((v, i) => !i || v >= growth[i - 1]) && growth.at(-1) === 1, `${growth.length} frames`);
+await page.evaluate(v => change(v), map([a, b, c, d], [tie("Browser", "Balancer"), tie("Balancer", "One"), tie("Balancer", "Two")]));
+await page.waitForTimeout(330);
+const middle = Object.keys(await spots());
+check("a burst still appears in order", middle.length > 1 && middle.length < 4 && middle[1] === "Balancer", middle.join());
+await page.waitForTimeout(2600);
+const full = await spots();
+check("every part and link settles", Object.values(full).every(p => p.k === 1 && p.shown === 1) && await page.locator(".viz-link").count() === 3);
+if (shots) await page.screenshot({ path: `${shots}/${engine}-live-before.png` });
+await page.evaluate(v => change(v, 2), map([a, b, { ...c, col: 1, tone: "amber" }, part("Cache", 0, 1)], [tie("Browser", "Balancer"), tie("Balancer", "One"), tie("Balancer", "Cache")]));
+await page.waitForTimeout(90);
+const moving = await spots();
+check("a moved part slides", moving.One.x > full.One.x && moving.One.x < full.One.x + 142, `${full.One.x} ${moving.One.x}`);
+check("a removed part fades instead of vanishing", moving.Two && moving.Two.shown < 1);
+check("a changed part glows", await page.locator(".viz-node[aria-label=One] .viz-glow").count() === 1);
+if (shots) await page.screenshot({ path: `${shots}/${engine}-live-during.png` });
+await page.waitForTimeout(4200);
+const after = await spots();
+check("the edit settles", Object.keys(after).sort().join() === "Balancer,Browser,Cache,One" && after.One.x === after.Balancer.x && await page.locator(".viz-glow").count() === 0);
+const frames = await page.evaluate(() => new Promise(done => { let n = 0; const watch = new MutationObserver(() => n++);
+  watch.observe(document.getElementById("app"), { subtree: true, childList: true, attributes: true }); setTimeout(() => done(n), 400); }));
+check("nothing keeps running afterwards", frames === 0, String(frames));
+const graph = values => [{ type: "chart", id: "g", heading: "Lifts", form: "line", x_label: "Week", y_label: "Weight", unit: "lb", categories: ["1", "2", "3"],
+  series: [{ name: "Bench", values }], illustrative: false, note: "" }];
+await page.evaluate(() => begin());
+for (const values of [[135, null, null], [135, 140, null], [135, 140, 155]]) { await page.evaluate(v => change(v), graph(values)); await page.waitForTimeout(150); }
+await page.waitForTimeout(1500);
+check("a chart fills in point by point", await page.locator(".viz-chart circle").count() === 3 && await page.locator(".viz-value").textContent() === "155");
+await page.evaluate(() => begin());
+await page.evaluate(v => change(v), [{ type: "pending", id: "p", heading: "Art" }]);
+await page.waitForTimeout(100);
+const waiting = await page.locator(".viz-pending").count() === 1;
+await page.evaluate(v => change(v), [{ type: "custom", id: "p", heading: "Art", height: 200, alt: "Dots", html: '<svg viewBox="0 0 100 50"><circle cx="20" cy="20" r="9"/><circle cx="60" cy="20" r="9"/></svg>' }]);
+check("an illustration replaces its placeholder", waiting && await page.locator("iframe.viz-frame").count() === 1 && await page.locator(".viz-pending").count() === 0);
+await page.emulateMedia({ reducedMotion: "reduce" });
+await page.evaluate(() => begin());
+await page.evaluate(v => change(v), map([a, b], [tie("Browser", "Balancer")]));
+await page.waitForTimeout(50);
+check("reduced motion shows everything at once", Object.values(await spots()).every(p => p.k === 1) && await page.locator(".viz-link").count() === 1);
+check("live drawing has no page errors", !errors.length, errors.slice(0, 2).join(" | "));
 await browser.close();
 server.close();
 process.exit(results.every(Boolean) ? 0 : 1);

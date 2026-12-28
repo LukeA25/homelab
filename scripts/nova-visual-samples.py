@@ -1,7 +1,7 @@
 """Draw sample visuals with the real model in a temporary store and save them for review.
 
   python scripts/nova-visual-samples.py --output samples.json
-Reports time to first block, total time, attempts and cost. Nothing live is read or changed.
+Reports time to the first visible part, live states, total time and cost. Nothing live is read or changed.
 """
 import argparse
 import asyncio
@@ -28,6 +28,10 @@ CASES = {
                   "Make the 7th fret harmonic amber."),
     "change": (dict(request="Show what changes in NOVA if a message queue is added between the gateway and the engine.",
                     source="nova_architecture_change"), None),
+    "monolith": (dict(request="Draw a simple monolith web app: the user's browser, one server with front end and back end "
+                              "together, and a database."),
+                 "Teach what a load balancer does: browser to load balancer to two identical monolith copies to one shared "
+                 "database."),
     "interactive": (dict(request="Show how sample rate affects a sampled sine wave, with a slider I can drag, so I can "
                                  "see aliasing."), None),
 }
@@ -42,28 +46,31 @@ async def main(names, revise):
     async def draw(name, submit):
         begun = time.monotonic()
         key = submit()["artifact"]
-        first = None
+        first, states = None, []
         while True:
             try:
                 shown = artifacts.view(phone, key)
             except LookupError:
-                return key, None, round(time.monotonic() - begun, 1), first
-            if first is None and shown.get("building", {}).get("blocks"):
-                first = round(time.monotonic() - begun, 1)
+                return key, None, round(time.monotonic() - begun, 1), first, states
+            blocks = shown.get("building", {}).get("blocks")
+            if blocks and any(b["type"] != "diagram" or b["nodes"] for b in blocks) and (not states or states[-1][1] != blocks):
+                first = first or round(time.monotonic() - begun, 1)
+                states.append((round(time.monotonic() - begun, 2), blocks))
             if "building" not in shown:
-                return key, shown, round(time.monotonic() - begun, 1), first
-            await asyncio.sleep(0.2)
+                return key, shown, round(time.monotonic() - begun, 1), first, states
+            await asyncio.sleep(0.1)
 
     worker = asyncio.create_task(artifacts.supervisor())
 
     async def case(name):
         request, change = CASES[name]
-        key, shown, seconds, first = await draw(name, lambda: artifacts.submit(phone, None, **request))
-        out[name] = {"first": shown and shown["spec"], "seconds": seconds, "first_block": first}
+        key, shown, seconds, first, states = await draw(name, lambda: artifacts.submit(phone, None, **request))
+        out[name] = {"first": shown and shown["spec"], "seconds": seconds, "first_part": first, "states": states}
         if shown and change and revise:
-            _, after, again, _ = await draw(name, lambda: artifacts.submit(phone, None, change, artifact=key, base=1))
+            _, after, again, soon, steps = await draw(name, lambda: artifacts.submit(phone, None, change, artifact=key, base=1))
             if after and after["revision"] == 2:
-                out[name] |= {"second": after["spec"], "changes": after["history"][-1]["changes"], "edit_seconds": again}
+                out[name] |= {"second": after["spec"], "changes": after["history"][-1]["changes"], "edit_seconds": again, "edit_first": soon,
+                              "edit_states": steps}
             else:
                 out[name] |= {"changes": ["EDIT FAILED"], "edit_seconds": again}
 
@@ -71,8 +78,9 @@ async def main(names, revise):
     worker.cancel()
     for name, item in out.items():
         spec = item["first"]
-        print(name, "drawn" if spec else "FAILED", item["seconds"], "s, first block", item["first_block"], "|",
-              spec and [b["type"] for b in spec["blocks"]], "| edit", item.get("edit_seconds"), item.get("changes"))
+        print(name, "drawn" if spec else "FAILED", item["seconds"], "s, first part", item["first_part"], "s,", len(item["states"]), "live states |",
+              spec and [b["type"] for b in spec["blocks"]], "| edit", item.get("edit_seconds"), "first", item.get("edit_first"),
+              len(item.get("edit_states", [])), "live states", item.get("changes"))
     with knowledge.connection() as db:
         for row in db.execute("SELECT model,count(*),sum(input),sum(output),sum(cost),max(elapsed) FROM model_usage GROUP BY model"):
             print(tuple(row))

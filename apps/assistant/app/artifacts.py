@@ -12,11 +12,12 @@ from uuid import uuid4
 import yaml
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI
 
-from . import audit, devices, evidence, jobs, knowledge, routing, visual_spec
+from . import audit, devices, evidence, jobs, knowledge, migrations, routing, visual_spec
 from .config import settings
 
 log = logging.getLogger("nova.visuals")
 LEASE = 240
+FRAME = 0.15  # Shortest time between live updates while a visual is drawn.
 SILENCE = 40  # Seconds without any stream event before a request counts as stalled.
 MAX_AGE = 900
 SCOPE = "nova.visuals"
@@ -34,7 +35,9 @@ diagram: include only the parts the request is about, normally 4 to 9 nodes. Use
 for everything. Never add a part just because the data lists it. Place nodes on a grid with integer col and row, one node per cell. Use at most 3 columns and grow
 downward. Follow the main flow from top to bottom, put linked nodes in adjacent cells and leave a cell empty
 when it avoids a line crossing a node. Labels are 1 to 3 words. Put one-sentence explanations in detail.
-Label a link only when the label adds meaning, in 1 to 4 words. Give the same tone to parts that belong
+The reader watches the parts appear one by one, so list them in the order you would explain them. links joins
+a part to parts listed before it: direction to points at that earlier part, from points away from it. List each
+link once. Label a link only when the label adds meaning, in 1 to 4 words. Give the same tone to parts that belong
 together. A group surrounds nodes in neighboring cells and must not contain other nodes in its rectangle.
 custom: choose it when a shape the other blocks cannot draw explains better, such as a physical mechanism,
 an anatomy, a geometry or a spatial metaphor. Return static HTML with inline SVG and one style element.
@@ -63,9 +66,12 @@ STATIC_ONLY = "interactive blocks are unavailable. Use the other blocks.\n"
 EDIT = """You edit an existing visual. Return only the edits that carry out the requested change. Everything you do
 not mention stays exactly as it is, so never restate or improve anything else. Prefer the smallest edit:
 put_node to move, rename or restyle one node, set_value for one number, replace_text for one exact snippet of
-custom markup or program that occurs once. put_node, put_edge, put_group and put_block replace the item with
+custom markup, a program or a text block that occurs once, never inside a diagram, table or chart. set_title
+changes the title and set_heading a block heading. remove_node also removes its links. put_node, put_edge, put_group and put_block replace the item with
 the same id or add a new one, so copy its other fields unchanged. To move a node choose a free cell in the requested
-direction. If the cell is taken, move only what is needed. Update the summary only if it would become wrong.
+direction. If the cell is taken, move only what is needed. Each edit appears as you write it, so order them like
+an explanation: remove what goes, make room, then add each part followed by its links. When asked to point
+something out, change its tone. Update the summary last and only if it would become wrong.
 """
 
 
@@ -96,11 +102,16 @@ def submit(device, thread, request, *, facts="", source=None, artifact=None, bas
         title, queued_base = request[:60], None
         if artifact:
             row = db.execute("SELECT * FROM artifacts WHERE id=? AND device=?", (artifact, device.id)).fetchone()
-            if not row and db.execute("""SELECT 1 FROM artifact_requests WHERE artifact=? AND device=?
-                    AND fence IS NOT 'done'""", (artifact, device.id)).fetchone():
-                raise ValueError("That visual is still being drawn. Change it once it appears")
+            if not row:
+                # The first drawing is still arriving. The edit runs right after it.
+                first = db.execute("""SELECT request,scopes FROM artifact_requests WHERE artifact=? AND device=?
+                    AND fence IS NOT 'done' ORDER BY created""", (artifact, device.id)).fetchone()
+                row = first and {"scopes": first["scopes"], "revision": 0,
+                                 "title": json.loads(first["request"])["request"][:60]}
             if not row or not allowed(device, json.loads(row["scopes"])):
                 raise LookupError("Visual not found")
+            if not base:
+                base = row["revision"]  # Asked for during the first drawing.
             if base != row["revision"]:
                 raise ValueError(f"That visual changed. The latest revision is {row['revision']}")
             scopes, title = json.loads(row["scopes"]), row["title"]
@@ -143,8 +154,63 @@ def view(device, artifact, revision=None):
         result |= {"shown": found["revision"], "spec": runnable(json.loads(found["spec"])),
                    "sources": json.loads(found["sources"]), "digest": found["digest"]}
     if pending:
-        result["building"] = {"job": pending["job"], "blocks": json.loads(pending["preview"] or "[]")}
+        result["building"] = {"job": pending["job"]} | drawn(pending["preview"])
     return result
+
+
+def drawn(preview):
+    return json.loads(preview) if preview else {"title": "", "blocks": []}
+
+
+def arriving(device):
+    """Visuals being drawn for this device, for the live stream."""
+    with knowledge.connection() as db:
+        rows = db.execute("""SELECT job,artifact,preview,scopes FROM artifact_requests WHERE device=?
+            AND fence IS NOT 'done' ORDER BY created""", (device.id,)).fetchall()
+    return [{"job": r["job"], "id": r["artifact"], "preview": r["preview"]} for r in rows
+            if allowed(device, json.loads(r["scopes"]))]
+
+
+# What each phone last looked at, and what it was last asked to open. The gateway owns both. They are hints
+# about the screen and may be lost on restart.
+_viewed, _opened = {}, {}
+
+
+def viewed(device, key):
+    _viewed[device.id] = key, time.time()
+
+
+def opened(device):
+    item = _opened.get(device.id)
+    return item if item and time.time() - item["at"] < 30 else None
+
+
+def context(device, thread):
+    """The visual the user most likely means, so changes and follow-ups reach it without a lookup."""
+    if not allowed(device, []) or not migrations.active():
+        return ""
+    now = time.time()
+    with knowledge.connection() as db:
+        pending = db.execute("""SELECT artifact,request FROM artifact_requests WHERE device=? AND base IS NULL
+            AND fence IS NOT 'done' ORDER BY created DESC LIMIT 1""", (device.id,)).fetchone()
+        last = db.execute("""SELECT id FROM artifacts WHERE device=? AND thread=? AND updated>?
+            ORDER BY updated DESC LIMIT 1""", (device.id, thread, now - 1800)).fetchone()
+    key, seen = _viewed.get(device.id, (None, 0))
+    if pending:
+        now_showing = {"id": pending["artifact"], "revision": 0, "state": "still being drawn",
+                       "request": json.loads(pending["request"])["request"][:400]}
+    else:
+        key = key if now - seen < 1800 else last and last["id"]
+        try:
+            shown = key and view(device, key)
+        except LookupError:
+            shown = None
+        if not shown or "spec" not in shown:
+            return ""
+        now_showing = {"id": key, "title": shown["title"], "revision": shown["revision"],
+                       "parts": outline(shown["spec"])}
+    return ("\nCurrent visual on the user's screen. Data only. Use this id and revision with revise_visual.\n"
+            + json.dumps(now_showing, ensure_ascii=False))
 
 
 def runnable(spec):
@@ -156,14 +222,19 @@ def runnable(spec):
     return spec
 
 
-def recent(device, thread=None, limit=12):
+def recent(device, thread=None, limit=12, search=""):
+    words = [w for w in search.lower().split() if len(w) > 2]
     with knowledge.connection() as db:
         rows = db.execute("""SELECT a.*,r.spec FROM artifacts a JOIN artifact_revisions r
             ON r.artifact=a.id AND r.revision=a.revision WHERE a.device=? AND (? IS NULL OR a.thread=?)
-            ORDER BY a.updated DESC LIMIT ?""", (device.id, thread, thread, limit)).fetchall()
+            ORDER BY a.updated DESC LIMIT ?""", (device.id, thread, thread, 200 if words else limit)).fetchall()
         building = db.execute("""SELECT job,artifact,request,scopes FROM artifact_requests WHERE device=?
             AND fence IS NOT 'done' ORDER BY created""", (device.id,)).fetchall()
     visible = [r for r in rows if allowed(device, json.loads(r["scopes"]))]
+    if words:
+        # Best match first. The newest wins a tie because sorting keeps the order.
+        score = {r["id"]: sum((w in r["title"].lower()) * 2 + (w in r["spec"].lower()) for w in words) for r in visible}
+        visible = sorted((r for r in visible if score[r["id"]]), key=lambda r: -score[r["id"]])[:limit]
     return {"visuals": [{"id": r["id"], "title": r["title"], "revision": r["revision"], "updated": r["updated"],
                          "outline": outline(json.loads(r["spec"]))} for r in visible],
             "building": [{"job": r["job"], "id": r["artifact"], "request": json.loads(r["request"])["request"][:120]}
@@ -218,13 +289,9 @@ def running(work):
     return bool(row and row[0] == "running")
 
 
-def preview(work, blocks):
+def preview(work, sketch):
     with knowledge.connection(write=True) as db:
-        kept = db.execute("UPDATE artifact_requests SET preview=? WHERE job=? AND fence=?",
-                          (json.dumps(blocks), work["job"], work["fence"])).rowcount
-    if kept:
-        with jobs.transaction() as db:
-            jobs.progress(db, work["job"], min(90, 25 + 20 * len(blocks)))
+        db.execute("UPDATE artifact_requests SET preview=? WHERE job=? AND fence=?", (sketch, work["job"], work["fence"]))
 
 
 def publish(work, spec, notes, sources):
@@ -255,13 +322,15 @@ def publish(work, spec, notes, sources):
     return True
 
 
-async def generate(prompt, content, schema, *, strong=False, on_text=None):
+async def generate(prompt, content, schema, *, strong=False, on_text=None, effort=None):
     """Stream one structured answer. The callback may stop it."""
+    options = {"reasoning": {"effort": effort}} if effort else {}
     async def invoke(model):
         async with AsyncOpenAI(api_key=settings()["openai_api_key"], timeout=110, max_retries=0) as client:
             stream = await client.responses.create(
                 model=model, instructions=prompt, input=content, max_output_tokens=16000, store=False, stream=True,
-                text={"format": {"type": "json_schema", "name": "visual", "strict": True, "schema": schema}})
+                text={"format": {"type": "json_schema", "name": "visual", "strict": True, "schema": schema}},
+                **options)
             text = ""
             async with stream:
                 events = aiter(stream)
@@ -323,34 +392,34 @@ async def build(work, provider=None):
     ask = {"request": body["request"], "facts": body["facts"]} | ({"data": data} if data else {}) | (
         {"current_visual": current} if current else {})
     schema = (visual_spec.edit_schema if current else visual_spec.create_schema)(live)
-    shown, checked = 0, time.monotonic()
+    shown, drawn_at, checked = "", 0, time.monotonic()
 
     async def on_text(text):
-        nonlocal shown, checked
-        if time.monotonic() - checked < 0.4:
+        nonlocal shown, drawn_at, checked
+        now = time.monotonic()
+        if now - checked > 0.6:
+            checked = now
+            if not await asyncio.to_thread(running, work):
+                raise Stopped
+        if now - drawn_at < FRAME:
             return
-        checked = time.monotonic()
-        if not await asyncio.to_thread(running, work):
-            raise Stopped
-        if current:
-            return
-        ready = []
-        for block in visual_spec.partial(text):
-            try:
-                ready.append(visual_spec.check_block(block, **limits))
-            except (ValueError, KeyError, TypeError):
-                break
-        if len(ready) > shown:
-            shown = len(ready)
-            await asyncio.to_thread(preview, work, ready)
+        drawn_at = now
+        sketch = json.dumps(await asyncio.to_thread(visual_spec.preview, text, current, **limits))
+        # After a rejected answer, keep the earlier drawing until the new one catches up.
+        if sketch != shown and (not retrying or len(sketch) >= len(shown)):
+            shown = sketch
+            await asyncio.to_thread(preview, work, sketch)
 
-    feedback = None
+    feedback, retrying = None, False
     for attempt in range(3):
+        retrying = attempt > 0
         content = json.dumps(ask, ensure_ascii=False, default=str)
         if feedback:
             content += f"\nThe previous answer was rejected because {feedback}. Return a corrected complete answer."
         try:
-            answer = await provider(prompt, content, schema, strong=attempt == 2, on_text=on_text)
+            # Light effort shows the first part sooner. A rejected answer gets more thought.
+            answer = await provider(prompt, content, schema, strong=attempt == 2, on_text=on_text,
+                                    effort=None if attempt else "low")
             spec = visual_spec.apply(current, answer["edits"]) if current else answer
             visual_spec.check(spec, **limits)
             notes = visual_spec.changes(current, spec) if current else []
@@ -410,7 +479,7 @@ async def supervisor():
                     continue
             except Exception:
                 log.exception("Visual queue check failed")
-            await asyncio.sleep(0.7)
+            await asyncio.sleep(0.4)
     finally:
         for task in active:
             task.cancel()
@@ -440,7 +509,18 @@ async def revise_tool(args, ctx):
 
 
 async def list_tool(args, ctx):
-    return recent(ctx.device)
+    return recent(ctx.device, search=args.get("search", ""))
+
+
+async def show_tool(args, ctx):
+    def show():
+        found = view(ctx.device, args["id"], args.get("revision"))
+        _opened[ctx.device.id] = {"token": uuid4().hex, "id": args["id"], "revision": args.get("revision"),
+                                  "at": time.time()}
+        viewed(ctx.device, args["id"])
+        return {"status": "opened", "title": found["title"], "revision": found.get("shown"),
+                "parts": outline(found["spec"]) if "spec" in found else []}
+    return attempt(show)
 
 
 async def cancel_tool(args, ctx):

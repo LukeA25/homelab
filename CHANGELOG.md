@@ -10,6 +10,13 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 - Run generated interactive programs only in a terminable worker inside an opaque-origin frame that proves its isolation on each device first. Turn off with `NOVA_INTERACTIVE_VISUALS=0`, or all visuals with `NOVA_VISUALS=0`, in both stacks.
 - Add exact Caddy routes for `/api/v2/checkins` and `/api/v2/artifacts`. Architecture visuals use the reviewed `apps/assistant/app/topology.yaml`.
 
+## NOVA V2 live visuals
+
+- Visuals build on screen part by part. The engine reads the model's unfinished answer, checks each complete part and stores the state. The gateway sends it on the existing `/api/v2/jobs/stream` as `visual` events. Edits use the same path, so changes to the open visual are visible as they happen. No schema change. Release the gateway, engine and dashboard together.
+- Reopen any saved visual. Voice has its own Visuals button, and `show_visual` opens one on the requesting phone through an `open-visual` event. `list_visuals` accepts search words.
+- NOVA is told which visual is on screen and extends it as an explanation continues. Changes can be asked for while the first drawing is still arriving. First answers use light reasoning, and rejected ones get more.
+- Check with `scripts/nova-visual-judgment.py`, `scripts/nova-visual-samples.py` and the two dashboard browser tests.
+
 ## NOVA V2 visual judgment
 
 - NOVA decides for itself when a visual adds to an explanation and draws it without asking. Explicit requests always draw, and "no visuals" lasts for the conversation. The rules are `VISUALS` and `VOICE_VISUALS` in `bootstrap.py` and reach only devices with `nova.visuals`. No schema change. Release the gateway and engine together.

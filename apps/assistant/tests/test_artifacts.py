@@ -12,6 +12,8 @@ from app import artifacts, devices, jobs, knowledge, threads, visual_spec
 def phone():
     from app import migrations
     migrations.apply()
+    artifacts._viewed.clear()
+    artifacts._opened.clear()
     return devices.enroll("phone", ["nova.visuals", "app.home", "planning.read"])[0]
 
 
@@ -41,8 +43,8 @@ def answering(*answers):
     queue = list(answers)
     calls = []
 
-    async def provider(prompt, content, schema, *, strong=False, on_text=None):
-        calls.append(dict(prompt=prompt, content=content, strong=strong))
+    async def provider(prompt, content, schema, *, strong=False, on_text=None, effort=None):
+        calls.append(dict(prompt=prompt, content=content, strong=strong, effort=effort))
         answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -135,6 +137,124 @@ async def test_preview_appears_before_the_rest(phone):
     assert "building" not in artifacts.view(phone, made["artifact"])
 
 
+def drawn_node(key, col, row, *links):
+    return node(key, col, row) | {"links": [dict(part=p, direction=d, label="", dashed=False) for p, d in links]}
+
+
+DRAWN = dict(title="Load balancer", blocks=[
+    dict(type="diagram", id="map", heading="Map", groups=[dict(id="copies", label="Copies", nodes=["one", "two"])],
+         nodes=[drawn_node("browser", 1, 0), drawn_node("balancer", 1, 1, ("browser", "from")),
+                drawn_node("one", 0, 2, ("balancer", "from")), drawn_node("two", 2, 2, ("balancer", "from")),
+                drawn_node("data", 1, 3, ("one", "both"), ("two", "from"))]),
+    dict(type="table", id="roles", heading="", columns=["Part", "Job"], rows=[["One", "Serves"], ["Two", "Serves"]]),
+    chart(135, 140)], summary="How it fits together")
+
+
+def test_every_arriving_prefix_can_be_shown():
+    """Parts only ever appear with what they connect to, and nothing half-written is shown."""
+    text, sizes = json.dumps(DRAWN), []
+    known = visual_spec.numbers("135 140")
+    for end in range(0, len(text) + 1):
+        shown = visual_spec.preview(text[:end], known=known)
+        for block in shown["blocks"]:
+            if block["type"] == "diagram":
+                keys = {n["id"] for n in block["nodes"]}
+                assert all({e["source"], e["target"]} <= keys for e in block["edges"])
+                assert all(n["label"] and "links" not in n for n in block["nodes"])
+                sizes.append((len(block["nodes"]), len(block["edges"])))
+    assert sizes == sorted(sizes) and set(sizes) >= {(0, 0), (1, 0), (2, 0), (2, 1), (3, 2), (5, 5)}
+    final = visual_spec.check(copy.deepcopy(DRAWN), known=known)
+    assert visual_spec.preview(text, known=known)["blocks"] == final["blocks"]
+    edges = {e["id"]: (e["source"], e["target"], e["both"]) for e in final["blocks"][0]["edges"]}
+    assert edges["browser-balancer"] == ("browser", "balancer", False) and edges["data-one"][2]
+
+
+def test_arriving_edits_change_only_what_they_name():
+    current = visual_spec.check(copy.deepcopy(DRAWN), known=visual_spec.numbers("135 140"))
+    page = dict(type="custom", id="art", heading="", height=200, alt="A dot", html="<p>dot</p>")
+    current["blocks"].append(page)
+    text = json.dumps({"edits": [
+        dict(op="remove_node", block="map", id="two"), dict(op="put_edge", block="map", edge=edge("data", "cache")),
+        dict(op="put_node", block="map", node=node("cache", 2, 3)),
+        dict(op="replace_text", block="art", old="dot", new="<script>x</script>")]})
+    steps = []
+    for end in range(0, len(text) + 1):
+        shown = visual_spec.preview(text[:end], current)
+        assert shown["blocks"][1:] == current["blocks"][1:]  # Unsafe markup never reaches the screen.
+        diagram_now = shown["blocks"][0]
+        step = [n["id"] for n in diagram_now["nodes"]], len(diagram_now["edges"])
+        if not steps or steps[-1] != step:
+            steps.append(step)
+    assert steps == [(["browser", "balancer", "one", "two", "data"], 5), (["browser", "balancer", "one", "data"], 3),
+                     (["browser", "balancer", "one", "data", "cache"], 4)]
+
+
+def test_unsupplied_numbers_never_flash_on_screen():
+    text = json.dumps(dict(title="Lifts", blocks=[chart(135, 999)], summary="x"))
+    for end in range(0, len(text) + 1):
+        for block in visual_spec.preview(text[:end], known=visual_spec.numbers("135"))["blocks"]:
+            assert 999 not in block["series"][0]["values"]
+
+
+@pytest.mark.asyncio
+async def test_changes_can_be_asked_for_while_the_first_drawing_arrives(phone):
+    made = artifacts.submit(phone, None, "Draw it", facts="135 140")
+    work = artifacts.claim()
+    assert "still being drawn" in artifacts.context(phone, None)
+    later = artifacts.submit(phone, None, "Remove data", artifact=made["artifact"], base=0)
+    assert artifacts.claim() is None
+    assert await artifacts.run(work, answering(BASE)) == "succeeded"
+    work = artifacts.claim()
+    assert work["job"] == later["job"]
+    assert await artifacts.run(work, answering({"edits": [dict(op="remove_node", block="map", id="data")]})) == "succeeded"
+    assert artifacts.view(phone, made["artifact"])["revision"] == 2
+
+
+@pytest.mark.asyncio
+async def test_an_earlier_visual_opens_on_the_right_phone(phone):
+    from types import SimpleNamespace
+    from app import v2
+    old, _, _ = await draw(phone, BASE | {"title": "Load balancer basics"}, facts="135 140")
+    new, _, _ = await draw(phone, BASE | {"title": "Bench"}, facts="135 140")
+    ctx = SimpleNamespace(device=phone, session_id="another conversation")
+    found = await artifacts.list_tool({"search": "the load balancer picture"}, ctx)
+    assert found["visuals"][0]["id"] == old["artifact"]
+    events, busy, token = v2.visuals(phone, {}, None)
+    assert not events and not busy
+    assert (await artifacts.show_tool({"id": old["artifact"]}, ctx))["status"] == "opened"
+    events, _, token = v2.visuals(phone, {}, token)
+    assert events == [("open-visual", {"token": token, "id": old["artifact"], "revision": None})]
+    assert not v2.visuals(phone, {}, token)[0]
+    assert "Load balancer basics" in artifacts.context(phone, "another conversation")
+    other = devices.enroll("tablet", ["nova.visuals", "app.home"])[0]
+    assert not v2.visuals(other, {}, None)[0] and not artifacts.context(other, None)
+    refused = await artifacts.show_tool({"id": old["artifact"]}, SimpleNamespace(device=other, session_id=None))
+    assert not refused["ok"]
+
+
+@pytest.mark.asyncio
+async def test_the_stream_sends_each_new_state_once(phone):
+    from app import v2
+    artifacts.submit(phone, None, "Draw it", facts="135 140")
+    work, sent = artifacts.claim(), {}
+    first, busy, _ = v2.visuals(phone, sent, None)
+    assert busy and not v2.visuals(phone, sent, None)[0]
+
+    async def slowly(on_text):
+        text = json.dumps(BASE)
+        await asyncio.sleep(artifacts.FRAME)
+        await on_text(text[:text.index('"engine"')])
+        await asyncio.sleep(artifacts.FRAME)
+        states.extend(v2.visuals(phone, sent, None)[0])
+        await on_text(text)
+        states.extend(v2.visuals(phone, sent, None)[0])
+        return BASE
+
+    states = []
+    assert await artifacts.run(work, answering(slowly)) == "succeeded"
+    assert [len(s[1]["blocks"][0]["nodes"]) for s in states] == [1, 3] and states[1][1]["title"] == "Example"
+
+
 @pytest.mark.asyncio
 async def test_cancel_stops_work_and_nothing_is_published(phone):
     made = artifacts.submit(phone, None, "Draw it")
@@ -216,10 +336,15 @@ async def test_unsupplied_numbers_are_refused(phone):
 async def test_architecture_uses_only_the_reviewed_topology(phone):
     good = spec(diagram(node("phone", 0, 0), node("caddy", 0, 1), edges=[edge("phone", "caddy")]))
     fake = spec(diagram(node("phone", 0, 0), node("kafka", 0, 1), edges=[edge("phone", "kafka")]))
-    link = spec(diagram(node("phone", 0, 0), node("finance", 0, 1), edges=[edge("phone", "finance")]))
-    made, state, provider = await draw(phone, fake, link, good, source="nova_architecture")
+    made, state, provider = await draw(phone, fake, good, source="nova_architecture")
     assert state == "succeeded" and "kafka is not in the reviewed topology" in provider.calls[1]["content"]
-    assert "no link from phone to finance" in provider.calls[2]["content"]
+    # Invented links are left out and reversed ones corrected, both live and in the finished visual.
+    loose = spec(diagram(node("phone", 0, 0), node("caddy", 0, 1), node("finance", 0, 2),
+                         edges=[edge("caddy", "phone"), edge("phone", "finance")]))
+    early = visual_spec.preview(json.dumps(loose), topology=artifacts.topology())
+    made, state, _ = await draw(phone, loose, source="nova_architecture")
+    for blocks in (early["blocks"], artifacts.view(phone, made["artifact"])["spec"]["blocks"]):
+        assert [(e["source"], e["target"]) for e in blocks[0]["edges"]] == [("phone", "caddy")]
     assert artifacts.view(phone, made["artifact"])["sources"][0]["kind"] == "reviewed"
 
 
@@ -284,7 +409,12 @@ def test_layout_and_edit_rules():
                                      dict(op="set_value", block="lift", series="Bench", category="2", value=3)])
     assert after["blocks"][0]["edges"] == [] and after["blocks"][0]["groups"] == []
     assert visual_spec.changes(base, after) == ["Removed B", "Removed link a to b", "Changed grouping", "Bench, 2 is now 3"]
-    for edit in (dict(op="remove_node", block="map", id="zz"), dict(op="remove_node", block="lift", id="a"),
+    # Removing a part already took its group, so removing that group again changes nothing.
+    again = [dict(op="remove_node", block="map", id="b"), dict(op="remove_group", block="map", id="g"),
+             dict(op="set_heading", block="map", heading="After")]
+    after = visual_spec.apply(base, again)["blocks"][0]
+    assert after["groups"] == [] and after["heading"] == "After" and [n["id"] for n in after["nodes"]] == ["a"]
+    for edit in (dict(op="replace_text", block="map", old="A", new="B"), dict(op="remove_node", block="lift", id="a"),
                  dict(op="set_value", block="lift", series="Bench", category="9", value=3)):
         with pytest.raises(ValueError):
             visual_spec.apply(base, [edit])

@@ -244,7 +244,7 @@ body.nova-home-page {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
 }
 .conversation-bar { margin-top: 8px; flex-wrap: wrap; }
-.conversation-bar button, .conversation button, #voice-text {
+.conversation-bar button, .conversation button, #voice-visuals button, #voice-text {
   background: #183c2d; border: 1px solid var(--line); border-radius: 12px;
   color: var(--mint); min-height: 44px; padding: 6px 10px;
 }
@@ -308,6 +308,7 @@ body.nova-home-page {
 .visual-sheet [role=alert] { color: var(--amber); margin: 0; }
 .visual-changes { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
 .visual-sheet .visual-item { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 10px 12px; }
+.visual-note { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
 .visual-item small { display: block; color: var(--muted); }
 .conversation .viz p { padding: 0; margin: 0; }
 .conversation .viz .viz-block { flex: none; }

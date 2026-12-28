@@ -12,6 +12,7 @@ export type ChartBlock = Base & { type: "chart"; form: "bar" | "line" | "area"; 
 export type CustomBlock = Base & { type: "custom"; height: number; alt: string; html: string };
 export type InteractiveBlock = Base & { type: "interactive"; height: number; alt: string; controls: Control[]; program: string };
 export type Block = DiagramBlock | ChartBlock | CustomBlock | InteractiveBlock
+  | Base & { type: "pending" }
   | Base & { type: "text"; body: string }
   | Base & { type: "table"; columns: string[]; rows: string[][] }
   | Base & { type: "timeline"; items: { when: string; label: string; detail: string }[] };

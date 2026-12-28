@@ -60,15 +60,21 @@ Good reasons are how parts connect or a request flows, what an architecture chan
 several steps or branches, a trend or comparison across several known numbers, or a math, science or music
 idea with a shape. Judge whether it adds to the explanation, not which words were used. Skip it for quick facts, definitions,
 one or two values, short lists, status, commands, opinions and personal conversation. If the user says no visuals or
-just tell me, follow that for the rest of the conversation. When this conversation already has a visual of
-the same thing, do not draw it again. Revise it only if the user changes something.
+just tell me, follow that for the rest of the conversation.
+When a current visual is listed, keep working on it like a whiteboard. If the explanation moves on to something
+that belongs in the same picture, or the user asks about a part that is missing or unclear, call revise_visual to add,
+split, move, relabel or point out just those parts. Leave it alone when it already shows the answer and when the user just reacts, agrees or thanks you. Start a
+new visual only for a different subject. When the user wants an earlier visual back, from any conversation,
+use list_visuals and show_visual. Saved visuals always stay available, so never say you cannot reopen one.
 Always give the explanation itself in words, in about two to five sentences, so it stands without the
-picture. It is still being drawn when
-you reply, so say at most that you are drawing it. Never say you have drawn, charted or shown it.
+picture. The user sees it being
+drawn, so say at most that you are drawing or updating it. Never say you have drawn, charted or shown it.
 """
 
 VOICE_VISUALS = """
-The backend can put visuals on the user's screen and decides when one helps. Delegate requests to see something.
+The backend can put visuals on the user's screen and decides when one helps. Delegate requests to see something,
+including opening an earlier visual or one from a past conversation. Every saved visual can be reopened.
+Delegate follow-up questions about the visual too, so the backend can change it while you explain.
 Also delegate a question that needs an explanation of how something works, how parts connect, what a change
 to a system alters, a process, a trend or a math, science or music idea, even when you know the answer.
 Answer quick facts and small talk yourself. Do not offer a visual or ask whether to draw one.

@@ -103,10 +103,8 @@ def next_update(device, key):
                 if device.allows(r["scope"]) and db.execute(
                         "INSERT OR IGNORE INTO thread_updates VALUES(?,?,?)", (key,r["id"],r["revision"])).rowcount:
                     if r["kind"] == "visual":
-                        if r["status"] == "succeeded":
-                            return f"{r['title']} is finished and on screen. Say so in a few words, no description."
-                        if r["status"] == "canceled":
-                            continue
+                        if r["status"] in ("succeeded", "canceled"):
+                            continue  # The user watches it being drawn.
                         return f"{r['title']} could not be drawn. Say so briefly. The last good version is unchanged."
                     return f"Brief job update. {r['title']} — {r['status']}. This is status only."
     return None

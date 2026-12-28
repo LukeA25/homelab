@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMotion, type Goal } from "./motion";
 import type { ChartBlock } from "./types";
 
 const VW = 360;
@@ -17,7 +18,7 @@ const brief = (v: number) => Math.abs(v) >= 10000
   ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(v)
   : new Intl.NumberFormat("en", { maximumFractionDigits: 3 }).format(v);
 
-export function Chart({ block }: { block: ChartBlock }) {
+export function Chart({ block, live }: { block: ChartBlock; live?: boolean }) {
   const [active, setActive] = useState<number>();
   const { categories, series } = block;
   const unit = (v: number | null) => v === null ? "No data" : brief(v) + (block.unit ? " " + block.unit : "");
@@ -26,7 +27,17 @@ export function Chart({ block }: { block: ChartBlock }) {
   const sideways = bars && (Math.max(...categories.map(c => c.length)) > 8 || categories.length * series.length > 14);
   const scale = ticks(bars || block.form === "area" ? Math.min(0, ...all) : Math.min(...all),
     bars || block.form === "area" ? Math.max(0, ...all) : Math.max(...all));
-  const low = scale[0], high = scale[scale.length - 1];
+  // Each value grows from the baseline, or out of the point before it on a line.
+  const ends = [scale[0], scale[scale.length - 1]];
+  const goals = new Map<string, Goal>([["scale", { to: ends }]]);
+  const base = Math.max(ends[0], Math.min(ends[1], 0)), name = (s: number, i: number) => series[s].name + "\n" + categories[i];
+  categories.forEach((_, i) => series.forEach((s, n) => {
+    const v = s.values[i];
+    if (v !== null) goals.set(name(n, i), { to: [v, 1], from: [bars ? base : s.values[i - 1] ?? v, 0], step: true });
+  }));
+  const motion = useMotion(goals, !!live);
+  const [low, high] = motion("scale");
+  const here = (s: number, i: number) => series[s].values[i] === null ? null : motion(name(s, i));
   const longest = Math.min(15, Math.max(...categories.map(c => c.length)));
   const left = sideways ? longest * 7 + 10 : Math.max(...scale.map(t => brief(t).length)) * 7 + 12;
   const thick = Math.min(24, Math.max(9, sideways ? 20 / Math.sqrt(series.length) : (VW - left - 12) / categories.length / series.length * .7 - 2));
@@ -62,15 +73,18 @@ export function Chart({ block }: { block: ChartBlock }) {
         y={sideways ? along(i) + 4 : height - 9} textAnchor={sideways ? "end" : "middle"}>{c.length > 15 ? c.slice(0, 14) + "…" : c}</text>)}
       {active !== undefined && !bars && <path className="viz-cross" d={`M${along(active)} ${top}V${top + plot}`} />}
       {series.map((s, n) => bars
-        ? <g key={s.name} fill={color(n)}>{s.values.map((v, i) => v !== null && <path key={i} d={bar(v, i, n)} opacity={active === undefined || active === i ? 1 : .45} />)}</g>
+        ? <g key={s.name} fill={color(n)}>{s.values.map((v, i) => v !== null && <path key={i} d={bar(here(n, i)![0], i, n)} opacity={active === undefined || active === i ? 1 : .45} />)}</g>
         : <g key={s.name}>{runs(s.values).map((run, k) => {
-            const line = run.map((i, j) => `${j ? "L" : "M"}${along(i)} ${size(s.values[i]!)}`).join("");
-            return <g key={k}>{block.form === "area" && <path d={`${line}L${along(run.at(-1)!)} ${zero}L${along(run[0])} ${zero}Z`} fill={color(n)} opacity=".12" />}
+            // A point that is still arriving slides out from the one before it.
+            const seen = run.filter((i, j) => !j || here(n, i)![1] > 0), end = seen.at(-1)!;
+            const spot = (i: number) => seen.length > 1 && i === end ? along(i) - band * (1 - here(n, i)![1]) : along(i);
+            const line = seen.map((i, j) => `${j ? "L" : "M"}${spot(i)} ${size(here(n, i)![0])}`).join("");
+            return <g key={k}>{block.form === "area" && <path d={`${line}L${spot(end)} ${zero}L${along(run[0])} ${zero}Z`} fill={color(n)} opacity=".12" />}
               <path d={line} fill="none" stroke={color(n)} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" /></g>;
           })}
           {s.values.map((v, i) => v !== null && (i === active || categories.length <= 12) &&
-            <circle key={i} cx={along(i)} cy={size(v)} r={i === active ? 5 : 4} fill={color(n)} stroke="var(--viz-surface)" strokeWidth="2" />)}</g>)}
-      {peak >= 0 && series[0].values[peak] !== null && <text className="viz-value" x={sideways ? size(series[0].values[peak]!) + 5 : Math.min(along(peak), VW - 18)}
+            <circle key={i} cx={along(i)} cy={size(here(n, i)![0])} opacity={here(n, i)![1]} r={i === active ? 5 : 4} fill={color(n)} stroke="var(--viz-surface)" strokeWidth="2" />)}</g>)}
+      {peak >= 0 && series[0].values[peak] !== null && here(0, peak)![1] === 1 && <text className="viz-value" x={sideways ? size(series[0].values[peak]!) + 5 : Math.min(along(peak), VW - 18)}
         y={sideways ? along(peak) + 4 : size(series[0].values[peak]!) - 9}
         textAnchor={sideways ? "start" : "middle"}>{brief(series[0].values[peak]!)}</text>}
       {categories.map((c, i) => <rect key={c} className="viz-hit" x={sideways ? 0 : along(i) - band / 2} y={sideways ? along(i) - band / 2 : top}

@@ -133,6 +133,8 @@ For phone acceptance, create an assignment by subject, say “remind me about it
 
 **When to draw** — NOVA draws on request, and on its own when a picture clearly adds to an explanation. It does not offer first. Quick facts, status and personal conversation stay spoken. The voice model delegates explanations so the backend can judge. Architecture changes use `nova_architecture_change`, which keeps reviewed parts and marks described additions. `scripts/nova-visual-judgment.py` checks the judgment.
 
+**Live drawing** — `visual_spec.preview` turns an unfinished answer into parts that are complete and safe to show. New diagrams nest links in their parts, so each box arrives with its connections. `motion.ts` eases every position toward its latest goal, spaces out bursts and honors reduced motion. Custom and interactive blocks show a placeholder until their markup passes validation, then come in piece by piece. A refused answer never replaces the last good version.
+
 **Isolation** — Static custom markup renders in a frame with scripts disabled. Interactive programs return drawing operations from a worker with no network, storage or page access. The frame first proves on the device that its origin is opaque, network requests fail and a runaway loop can be stopped. Any failure shows the text description.
 
 **Forgetting** — Following Luke's decision, forgetting changes saved long-term memory only. Visuals stay, like transcripts.

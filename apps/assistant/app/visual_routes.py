@@ -23,7 +23,7 @@ class Create(Contract):
 
 
 class Change(Contract):
-    base: int = Field(ge=1)
+    base: int = Field(ge=0)
     change: str = Field(min_length=2, max_length=2000)
 
 
@@ -51,7 +51,7 @@ def once(device, token, call, *parts):
 
 @router.get("")
 def index(thread: str | None = None, device=Depends(owner)):
-    return artifacts.recent(device, thread)
+    return artifacts.recent(device, thread, limit=100)
 
 
 @router.post("")
@@ -69,7 +69,9 @@ def create(body: Create, device=Depends(owner), idempotency_key: str = Header(mi
 @router.get("/{key}")
 def read(key: str, revision: int | None = None, device=Depends(owner)):
     try:
-        return artifacts.view(device, key, revision)
+        found = artifacts.view(device, key, revision)
+        artifacts.viewed(device, key)
+        return found
     except LookupError as exc:
         raise HTTPException(404, str(exc))
 

@@ -111,6 +111,8 @@ export function WorkStatus() {
       stream = new EventSource(url + "/stream?cursor=" + snapshot.cursor);
       stream.onerror = retry;
       stream.addEventListener("reset", refresh);
+      for (const name of ["visual", "open-visual"]) stream.addEventListener(name, event =>
+        window.dispatchEvent(new CustomEvent("nova-" + name, { detail: JSON.parse((event as MessageEvent).data) })));
       stream.addEventListener("job", event => {
         const next: Job = JSON.parse((event as MessageEvent).data);
         window.dispatchEvent(new CustomEvent("nova-job", { detail: next }));

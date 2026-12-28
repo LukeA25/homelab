@@ -3,8 +3,9 @@ import type { CustomBlock, InteractiveBlock } from "./types";
 // @ts-ignore Plain JavaScript shared with the browser isolation test.
 import { interactiveDocument, readMessage, staticDocument } from "./sandbox.js";
 
-export function Custom({ block }: { block: CustomBlock }) {
-  const source = useMemo(() => staticDocument(block.html), [block.html]);
+export function Custom({ block, live }: { block: CustomBlock; live?: boolean }) {
+  const [reveal] = useState(live);
+  const source = useMemo(() => staticDocument(block.html, reveal), [block.html, reveal]);
   return <><iframe className="viz-frame" title={block.heading || "Illustration"} aria-description={block.alt} sandbox="" referrerPolicy="no-referrer"
     loading="lazy" srcDoc={source} style={{ height: block.height + 20 }} />
     <details><summary>Text version</summary><p>{block.alt}</p></details></>;

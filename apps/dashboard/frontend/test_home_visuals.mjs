@@ -18,8 +18,9 @@ const posts = [], unknown = [];
 let stream, building = [], revisions = {}, cursor = 0;
 const job = (id, status, revision) => { cursor++; stream.write(`id: ${cursor}\nevent: job\ndata: ${JSON.stringify({ id, title: "Visual “Voice path”",
   kind: "visual", revision, status, cancelable: status === "running", updated: Date.now() / 1000, created: Date.now() / 1000, progress: null })}\n\n`); };
+const send = (name, value) => stream.write(`event: ${name}\ndata: ${JSON.stringify(value)}\n\n`);
 const read = (revision = art.revision) => ({ ...art, ...(revisions[revision] ? { shown: revision, spec: revisions[revision], sources: [{ name: "NOVA architecture", kind: "reviewed" }] } : {}),
-  ...(building[0] ? { building: { job: building[0].job, blocks: building[0].blocks } } : {}) });
+  ...(building[0] ? { building: { job: building[0].job, title: "", blocks: building[0].blocks } } : {}) });
 const checkins = () => ({ zone: "America/Chicago", settings, upcoming: [], recent: [{ kind: "morning", mode: "preview", action: "quiet", reason: "no_change",
   rationale: "Your day already matches the plan.", title: "", body: "", at: "2026-12-28T08:00:00-06:00", facts: ["No conflicts"] }] });
 const types = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".png": "image/png", ".woff2": "font/woff2" };
@@ -66,8 +67,10 @@ check("nothing opens by itself at first", await sheet.count() === 0);
 building = [{ job: "viz_1", blocks: [] }];
 job("viz_1", "running", 1);
 check("a requested visual opens and says it is drawing", await seen(sheet.getByText("Drawing…")));
+send("visual", { job: "viz_1", id: art.id, title: "NOVA voice path", blocks: [{ ...map, nodes: [map.nodes[0]], edges: [] }] });
+check("the first part appears while the rest is drawn", await seen(sheet.getByRole("button", { name: /Phone/ })) && await sheet.getByRole("button", { name: /Gateway/ }).count() === 0);
 building[0].blocks = [map];
-job("viz_1", "running", 2);
+send("visual", { job: "viz_1", id: art.id, title: "NOVA voice path", blocks: [map] });
 check("finished parts appear early", await seen(sheet.getByRole("button", { name: /Gateway/ })));
 revisions[1] = { title: art.title, summary: "How a request travels.", blocks: [map] };
 Object.assign(art, { revision: 1, history: [{ revision: 1, created: 1, request: "Voice path", changes: [] }] });
@@ -87,12 +90,43 @@ await sheet.getByRole("button", { name: "Change", exact: true }).click();
 await page.waitForTimeout(300);
 const edit = posts.find(p => p.path.endsWith("/revisions"));
 check("a typed change names the version it was made from", edit?.body.base === 1 && edit.body.change === "Move Engine down" && edit.token?.length > 11);
+building = [{ job: "viz_2", blocks: [] }];
+send("visual", { job: "viz_2", id: art.id, title: art.title, blocks: [{ ...map, nodes: [...map.nodes, node("Cache", 2, 1)] }] });
+check("a change shows on the open visual while it is made", await seen(sheet.getByRole("button", { name: /Cache/ })) && await seen(sheet.getByText("Updating…")));
+building = [];
 revisions[2] = { ...revisions[1], blocks: [{ ...map, nodes: [map.nodes[0], map.nodes[1], node("Engine", 1, 2)] }] };
 Object.assign(art, { revision: 2, history: [...art.history, { revision: 2, created: 2, request: "Move Engine down", changes: ["Moved Engine"] }] });
 job("viz_2", "succeeded", 1);
 check("the change is described", await seen(sheet.getByText("Moved Engine")));
 await sheet.getByRole("button", { name: "Previous" }).click();
 check("earlier versions stay available", await seen(sheet.getByText("Version 1 of 2")));
+
+// Closing must never lose a visual, on Home or during voice.
+await sheet.getByRole("button", { name: "Close" }).click();
+await page.getByRole("button", { name: "Visuals" }).first().click();
+await sheet.getByRole("button", { name: /NOVA voice path/ }).click();
+check("a closed visual reopens from the list", await seen(sheet.getByText("Version 2 of 2")));
+await sheet.getByRole("button", { name: "Close" }).click();
+await page.locator("#talk").click();
+const back = page.locator("#voice-visuals button");
+await page.waitForFunction(() => !document.getElementById("voice").inert, null, { timeout: 8000 });
+await page.waitForTimeout(700);
+await shot("voice");
+await back.click();
+check("a closed visual reopens during voice", await seen(sheet.getByText("Version 2 of 2")));
+await shot("voice-open");
+await back.click();
+check("the same button closes it", await sheet.count() === 0);
+send("open-visual", { token: "t1", id: art.id, revision: 1 });
+check("NOVA can open a saved visual", await seen(sheet.getByText("Version 1 of 2")));
+await sheet.getByRole("button", { name: "Close" }).click();
+send("open-visual", { token: "t1", id: art.id, revision: 1 });
+await page.waitForTimeout(250);
+check("a repeated request does not reopen it", await sheet.count() === 0);
+await page.getByRole("button", { name: "Close voice" }).click();
+await page.waitForFunction(() => !document.getElementById("home").inert, null, { timeout: 8000 });
+send("open-visual", { token: "t2", id: art.id, revision: 1 });
+await seen(sheet.getByText("Version 1 of 2"));
 
 await page.getByRole("button", { name: "Text", exact: true }).first().dispatchEvent("click");
 const dialog = page.locator("dialog.conversation");

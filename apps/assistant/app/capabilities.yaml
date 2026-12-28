@@ -438,14 +438,16 @@ capabilities:
     effect: write
     summary: Change part of a visual while keeping everything else the same.
     description: >-
-      Use for a requested change such as moving, renaming, recoloring, adding, removing or correcting a part.
-      Get the ID, current revision and part names from list_visuals. "It" means the most recent visual unless
-      the user names another. Pass the change in the user's terms, naming the exact part.
+      Use for a requested change such as moving, renaming, recoloring, adding, removing or correcting a part, and
+      to extend the current visual as an explanation continues. The user watches the change happen. Use the id,
+      revision and parts of the current visual when they are supplied, otherwise list_visuals. "It" means the
+      current visual unless the user names another. Say exactly what to change and which parts it concerns. A
+      visual that is still being drawn has revision 0 and can be changed too.
     parameters:
       type: object
       properties:
         id: {type: string, minLength: 5, maxLength: 64}
-        revision: {type: integer, minimum: 1}
+        revision: {type: integer, minimum: 0}
         change: {type: string, minLength: 2, maxLength: 2000}
       required: [id, revision, change]
       additionalProperties: false
@@ -455,9 +457,33 @@ capabilities:
     scope: nova.visuals
     policy: automatic
     effect: read
-    summary: Recent visuals with their parts, and any still being drawn.
-    description: Find a visual to change or cancel, or check whether one is finished.
-    parameters: {type: object, properties: {}, additionalProperties: false}
+    summary: Visuals from this and earlier conversations with their parts, and any still being drawn.
+    description: >-
+      Find a visual to open, change or cancel, or check whether one is finished. Pass a few words in search to
+      find an older one.
+    parameters:
+      type: object
+      properties:
+        search: {type: string, maxLength: 120}
+      additionalProperties: false
+
+  - name: show_visual
+    app: visuals
+    scope: nova.visuals
+    policy: automatic
+    effect: read
+    summary: Open a saved visual on the user's screen, from this or any earlier conversation.
+    description: >-
+      Use when the user asks to pull up, open, reopen or go back to a visual, or refers to an earlier one that
+      would help now. Get the ID from the current visual or list_visuals. Never redraw something that is saved.
+      Pass revision only for an older version.
+    parameters:
+      type: object
+      properties:
+        id: {type: string, minLength: 5, maxLength: 64}
+        revision: {type: integer, minimum: 1}
+      required: [id]
+      additionalProperties: false
 
   - name: cancel_visual
     app: visuals
