@@ -492,3 +492,17 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Deployment** — Gateway and engine released in 22 s on protocol 3 and schema 7. Database integrity passed with no restarts or log errors. Previous images are `nova-recovery:pre-judgment-gateway` and `pre-judgment-engine`. They work with the current data.
 
 **Open** — The checks cover the backend's choice. Whether the speech model hands explanations over needs the phone.
+
+### Live visuals · 2026-12-28
+
+**Device** — Luke's session showed that a visual closed during voice could not be reopened, NOVA could not open saved visuals and drawings arrived in one piece after 4 to 21 s.
+
+**Source** — `9a457ba`. Visuals and edits build on screen part by part, voice has a Visuals button, `show_visual` opens any saved visual, and NOVA extends the open visual as an explanation continues. Architecture drawings drop links that are not in the reviewed map. An unreleased build drew some arrows backwards. Links now name both ends.
+
+**Tests** — 346 assistant tests and the deploy guard passed. Chromium and WebKit each passed 45 rendering, isolation and motion checks and 23 Home checks.
+
+**Real model** — 51 of 51 choices matched, including edits to the open visual, reopening one from an earlier conversation and leaving it alone for small talk. First parts appeared in about 2 to 3 s for small drawings and 4 to 6 s for architecture. In 12 drawings the arrows pointed the right way.
+
+**Deployment** — Gateway, engine and dashboard released in 24 s on protocol 3 and schema 7. Previous images are `nova-recovery:pre-live-visuals-gateway`, `pre-live-visuals-engine` and `pre-live-visuals-dashboard`. They work with the current data.
+
+**Open** — Smoothness on the iPhone and spoken follow-ups need device acceptance.
