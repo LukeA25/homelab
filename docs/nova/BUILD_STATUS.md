@@ -482,3 +482,13 @@ The older mode spoke an acknowledgment during execution. The new mode waited for
 **Live check** — The first live drawing failed after 119 s when the model used an unknown part name and the retry stalled. After `cb5c60e` the same request drew in 14 s. A practice morning check-in returned quiet in 2.7 s. No notification was sent.
 
 **Open** — All four check-ins are in preview. Device acceptance is pending for voice-requested visuals, spoken edits, the interactive isolation proof on the iPhone and check-in quality. Stop for review before Phase 7.
+
+### Visual judgment · 2026-12-28
+
+**Source** — `8d6eeb3`. NOVA draws on its own when a picture adds to an explanation, can draw a described architecture change, and keeps the spoken explanation when a visual cannot start.
+
+**Tests** — 340 assistant tests and the deploy guard passed. In two runs of `scripts/nova-visual-judgment.py`, all 28 real-model samples across 14 requests matched the expected choice each time. Three architecture-change drawings succeeded in 6 to 13 s.
+
+**Deployment** — Gateway and engine released in 22 s on protocol 3 and schema 7. Database integrity passed with no restarts or log errors. Previous images are `nova-recovery:pre-judgment-gateway` and `pre-judgment-engine`. They work with the current data.
+
+**Open** — The checks cover the backend's choice. Whether the speech model hands explanations over needs the phone.
