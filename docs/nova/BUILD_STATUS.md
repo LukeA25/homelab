@@ -387,3 +387,16 @@ Luke accepted Phase 5 with the three recorded device deferrals. [Detailed Phase 
 **Deployment** — Finance and the paired assistant and engine were released. Protocol 3, schema 6 and revision 4ea235f matched with the engine held and after release. Verified primary phone routing, direct “my lights” routing, live resolution of “my math class” to MATH 2810 and a Finance read. The verified online checkpoint is ~/nova-backups/before-inference-20261228T022226Z.tar.gpg with SHA-256 11eaaa7f2196fd6f750f6cc7768f45abad41034d8be3d85edb486a3d05530552. Recovery images use nova-recovery:pre-inference-gateway, pre-inference-engine and pre-inference-finance. Restore the gateway and engine together before reverting Finance. Reapply NOVA_CLIENT_DELEGATION=primary on gateway recreation during this trial.
 
 **Device** — Awaiting iPhone verification, including contextual corrections, first-word capture, latency and overlapping work. Phase 6.1 remains open.
+
+### 6.1 latency follow-up · 2026-12-28
+
+Luke reported that conversational inference improved and signed off on that aspect. He still noticed a voice delay. In the latest phone session, the gateway claimed jobs 20–40 ms after creating them. The reminder took 2.85 s from queue creation through backend completion, followed by 0.28 s to result submission and 0.83 s to provider injection acknowledgment. The Homework creation and correction took 4.44 s and 2.38 s through backend completion. The phone recording has no playback timing.
+
+Compared both modes on release 4ea235f using the same synthetic speech per request over WebRTC. The lights used a simulated adapter. The reminder used a disposable database and the real scheduler. Measured seconds from last meaningful user transcript delta. One valid pair per scenario. An initial reminder fixture returned a fixed date unrelated to the request and was excluded.
+
+| Request | Responses action | Client action | Responses first words | Client first words | Responses confirmation | Client confirmation |
+|---|---:|---:|---:|---:|---:|---:|
+| Bedroom lights on | 0.41 | 0.40 | 0.16 | 1.77 | 1.98 | 1.77 |
+| Reminder tomorrow morning | 1.48 | 2.52 | 0.70 | 4.46 | 3.09 | 4.46 |
+
+The older mode spoke an acknowledgment during execution. The new mode waited for the result in both trials. The earlier overlap test remains distinct. A second light action took 0.47 s in client mode and 7.10 s in Responses while a 12 s lookup ran. These samples support a latency tradeoff and cannot establish a phone percentile. No runtime changes in this investigation. Phase 6.1 remains open for latency review.
