@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
@@ -40,6 +41,8 @@ async def create_assignment(
     notes: str | None = None,
 ) -> dict[str, Any]:
     cfg = settings()
+    base = cfg["homework_base_url"]
+    course_code = course_code.strip()
     body = {
         "title": title,
         "courseCode": course_code,
@@ -48,17 +51,37 @@ async def create_assignment(
         "notes": notes or "",
     }
     async with httpx.AsyncClient(timeout=8.0) as client:
+        # Accept a spoken course number only when the actual catalog resolves it.
+        if re.fullmatch(r"[0-9]+[a-zA-Z]?", course_code):
+            catalog = await client.get(f"{base}/api/courses")
+            catalog.raise_for_status()
+            codes = [item["code"] for item in catalog.json()["courses"]]
+            matches = [code for code in codes if code.casefold() == course_code.casefold()]
+            if not matches:
+                matches = [
+                    code for code in codes
+                    if re.split(r"[\s-]+", code.strip())[-1].casefold() == course_code.casefold()
+                ]
+            if len(matches) != 1:
+                question = (
+                    f"Which course did you mean: {', '.join(matches[:5])}?"
+                    if matches else f"I couldn't find course {course_code}. What's the full course code?"
+                )
+                return {"ok": False, "question": question}
+            body["courseCode"] = matches[0]
         resp = await client.post(
-            f"{cfg['homework_base_url']}/api/assignments",
+            f"{base}/api/assignments",
             json=body,
         )
-        if resp.status_code >= 400:
-            detail = resp.text
+        if resp.status_code in (400, 422):
             try:
-                detail = resp.json().get("detail", detail)
-            except Exception:
-                pass
-            raise RuntimeError(str(detail))
+                detail = resp.json().get("detail")
+            except ValueError:
+                detail = None
+            return {"ok": False, "error": (
+                detail[:240] if isinstance(detail, str) else "Homework rejected the assignment details."
+            )}
+        resp.raise_for_status()
         return resp.json()
 
 

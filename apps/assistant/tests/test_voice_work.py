@@ -402,3 +402,10 @@ def test_resume_v5_with_pending_draft(phone, monkeypatch):
             "INSERT INTO action_drafts VALUES('draft2',?,'thread',1,?,'{}')",
             (phone.id, time.time() + 600),
         )
+
+
+def test_polite_explicit_light_request_routes_directly():
+    assert voice_executor.direct("Could you turn the bedroom lights OFF?") == (
+        "set_room_lights", {"room_id": "bedroom", "on": False},
+    )
+    assert voice_executor.direct("Can you turn it off?") is None

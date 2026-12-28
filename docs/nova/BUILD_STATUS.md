@@ -369,3 +369,11 @@ Luke accepted Phase 5 with the three recorded device deferrals. [Detailed Phase 
 **Recovery** — Retained `~/nova-backups/nova-before61-20261227T000348Z.tar.gpg`. SHA-256 `33342d8ae8df5fdd43f4a9f6a4afde01fafb11dc1a848ca28b382baaf6587e3e`. The isolated rehearsal verified 32 files, all restored table counts, two upgrades, rollback and restoration of the upgraded copy. Previous images are tagged `nova-recovery:pre61-gateway`, `nova-recovery:pre61-engine` and `nova-recovery:pre61-dashboard`.
 
 **Device acceptance** — Pending Luke’s tests on the selected iPhone. Keep 6.1 open and 6.2 on hold until review.
+
+### 6.1 iPhone feedback · 2026-12-28
+
+**Device** — The light command worked. The user noticed extra voice delay. Homework's creation request returned 400, and a read-only check confirmed the test assignment was absent. The catalog has MATH 2810. The service requires a full course code, while the user supplied 2810. The tool receipt retained the generic outcome and cannot establish the exact rejected field. The gateway misclassified the 400 as unknown, and NOVA tried a coding worker status lookup during the follow-up.
+
+**Timing** — The lights-off request took about 1.3 s from queue creation to the recorded tool result, then 1.6 s to provider injection acknowledgment. The transcript was saved another 1.4 s later. Transcript save time does not measure the start of audible speech. This test did not include a matched Responses baseline or overlapping operations.
+
+**Source and tests** — Local fix resolves unique course numbers using the Homework catalog, preserves ambiguity and validation feedback, and routes polite explicit light commands without Luna. The contextual “turn it off” still uses Luna. 31 focused adapter, registry and voice tests passed. Production remains on 6d67df1.

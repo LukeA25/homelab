@@ -4,6 +4,8 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 
 ## NOVA V2 Phase 6.1 candidate
 
+- Resolve unique spoken Homework course numbers against the catalog and report rejected assignment details. Route polite commands with an explicit light room and state directly.
+
 - Add opt-in GPT-Live client delegation, a gateway job supervisor, scoped result delivery and Home request replacement. Preserve independent approvals and calendar drafts in one thread.
 - Schema 6 changes nova.db and requires a paired assistant and engine release. Rehearse the encrypted checkpoint before upgrading. See [the Phase 6 runbook](docs/nova/PHASE_6.md) for controls, timing checks and recovery.
 
