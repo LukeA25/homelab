@@ -1,5 +1,5 @@
 // The main address shows the current design. /earlier shows the ones tried before it.
-const EARLIER = /earlier/.test(location.href), FRONTS = EARLIER ? [...STRENGTHS, ...TRIED] : NEW, START = FRONTS[0].id;
+const EARLIER = /earlier/.test(location.href), FRONTS = EARLIER ? [...LETTERS, ...STRENGTHS, ...TRIED] : NEW, START = FRONTS[0].id;
 const KEEP = "nova-front-lab-1", q = s => document.querySelector(s), slim = matchMedia("(max-width: 760px)"), still = matchMedia("(prefers-reduced-motion: reduce)");
 let mine = { at: START, votes: {} }, tipTimer; try { mine = { ...mine, ...JSON.parse(localStorage.getItem(KEEP)) }; } catch { /* Start fresh. */ }
 if (!FRONTS.some(f => f.id === mine.at)) mine.at = START;

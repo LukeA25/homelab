@@ -10,7 +10,7 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 ## Theme test page
 
 - `apps/dashboard/frontend/theme-lab/` is a temporary page for choosing one look for NOVA and every app. It uses sample data and changes nothing live. It runs as the `nova-theme-lab` container on the Tailscale address, port 8099, with its files and saved choices in `~/.local/share/nova-theme-lab`. Remove both once a look is chosen.
-- The main address shows the current front page design in six fonts (`signal.js`). Its three earlier strengths and nine other phone layouts (`fronts.js`) are at `/earlier`, and the first six looks are at `/first`. Build both with `build.py` and serve them with `serve.py`.
+- The main address shows five black and red front pages based on circuit boards (`hardware.js`), with pictures drawn by `art.js` and kept in `art/`. Eighteen earlier phone pages (`signal.js`, `fronts.js`) are at `/earlier`, and the first six looks are at `/first`. Build both with `build.py` and serve them with `serve.py`.
 
 ## NOVA V2 Phases 6.2–6.5
 
