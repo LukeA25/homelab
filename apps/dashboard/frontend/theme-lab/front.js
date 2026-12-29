@@ -1,5 +1,6 @@
 const KEEP = "nova-front-lab-1", q = s => document.querySelector(s), slim = matchMedia("(max-width: 760px)"), still = matchMedia("(prefers-reduced-motion: reduce)");
 let mine = { at: FRONTS[0].id, votes: {} }, tipTimer; try { mine = { ...mine, ...JSON.parse(localStorage.getItem(KEEP)) }; } catch { /* Start fresh. */ }
+if (mine.saw !== FRONTS[0].id) mine.at = mine.saw = FRONTS[0].id; // Open on the newest look once.
 const remember = () => { try { localStorage.setItem(KEEP, JSON.stringify(mine)); } catch { /* Private browsing. */ } }, vote = id => mine.votes[id] ||= { rate: "", note: "" };
 const tip = s => { clearTimeout(tipTimer); q("#tip").textContent = s; tipTimer = setTimeout(() => q("#tip").textContent = "", 1800); };
 const live = new Map();
