@@ -2,6 +2,11 @@
 
 Meaningful code, API, infrastructure, container and architectural changes. See `AGENTS.md` for what belongs here. Git history holds the full detail.
 
+## Nightly backups to the hard drive
+
+- `scripts/homelab-backup.py` backs up every app's data and the `.env` files to `/srv/media/backups/nightly` at 4:30 AM Eastern, encrypted, and proves each archive restores. NOVA reports a failure. Recovery steps are in [Phase 7](docs/nova/PHASE_7.md#nightly-backups).
+- The timer runs an installed copy in `~/.local/lib/homelab-backup`. Run `install` again after changing the script.
+
 ## NOVA V2 Phases 6.2–6.5
 
 - Schema 7 adds check-in decisions to events.db and visuals with their revisions to conversations.db. Stop the gateway and engine, take a checkpoint and migrate before starting the pair.
