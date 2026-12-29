@@ -33,7 +33,7 @@ case "${1:-}" in
     suite apps/ops-runner requirements.txt -- tests
     suite apps/agent-worker requirements.txt -- tests
     suite apps/gym-app -- .
-    suite scripts -- test_nova_backup.py
+    suite scripts -- test_nova_backup.py test_homelab_backup.py
     for file in apps/gym-app/{test_scope.cjs,test_training.mjs,test_reconcile.mjs} apps/notify/test_client.cjs; do
       echo "==> $file"; node "$file"
     done
