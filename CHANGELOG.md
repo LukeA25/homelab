@@ -7,6 +7,11 @@ Meaningful code, API, infrastructure, container and architectural changes. See `
 - `scripts/homelab-backup.py` backs up every app's data and the `.env` files to `/srv/media/backups/nightly` at 4:30 AM Eastern, encrypted, and proves each archive restores. NOVA reports a failure. Recovery steps are in [Phase 7](docs/nova/PHASE_7.md#nightly-backups).
 - The timer runs an installed copy in `~/.local/lib/homelab-backup`. Run `install` again after changing the script.
 
+## Theme test page
+
+- `apps/dashboard/frontend/theme-lab/` is a temporary page for choosing one look for NOVA and every app. It uses sample data and changes nothing live. It runs as the `nova-theme-lab` container on the Tailscale address, port 8099, with its files and saved choices in `~/.local/share/nova-theme-lab`. Remove both once a look is chosen.
+- The main address shows five black and red front pages based on circuit boards (`hardware.js`), with pictures drawn by `art.js` and kept in `art/`. Eighteen earlier phone pages (`signal.js`, `fronts.js`) are at `/earlier`, and the first six looks are at `/first`. Build both with `build.py` and serve them with `serve.py`.
+
 ## NOVA V2 Phases 6.2–6.5
 
 - Schema 7 adds check-in decisions to events.db and visuals with their revisions to conversations.db. Stop the gateway and engine, take a checkpoint and migrate before starting the pair.
