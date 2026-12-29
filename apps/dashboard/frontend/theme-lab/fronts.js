@@ -38,7 +38,7 @@ const TRIED = [
       x.fillStyle = "#0b0708"; x.beginPath(); x.arc(cx, cy, R * 1.03, 0, 7); x.fill();
       for (const [px, py, pz, land] of dots) { const qx = px * k + pz * s, qz = pz * k - px * s, y = py * lk - qz * ls, z = qz * lk + py * ls; if (z < 0) continue; const push = 1 + live * .07 * Math.sin(py * 9 - t * 8), e = (land ? 1.25 : .62) * (.55 + z * .75) * R / 72; x.fillStyle = land ? `rgba(246,242,242,${(.4 + z * .6).toFixed(2)})` : `rgba(190,130,134,${(.3 + z * .3).toFixed(2)})`; x.fillRect(cx + qx * R * push - e, cy + y * R * push - e, e * 2, e * 2); }
       [[-.42, -.38], [.5, -.08], [-.08, .52]].forEach(([bx, by], i) => { const q = (t * .45 + i / 3) % 1, X = cx + bx * R, Y = cy + by * R; x.strokeStyle = `rgba(236,47,55,${(1 - q).toFixed(2)})`; x.lineWidth = 2; x.beginPath(); x.arc(X, Y, 6 + q * 15, 0, 7); x.stroke(); x.fillStyle = "#0b0708"; x.beginPath(); x.arc(X, Y, 8, 0, 7); x.fill(); x.fillStyle = "#ec2f37"; x.beginPath(); x.arc(X, Y, 5.5, 0, 7); x.fill(); }); };
-    size(); new ResizeObserver(size).observe(c); return draw; } },
+    size(); new ResizeObserver(size).observe(c); return t => { if (c.clientWidth !== w) size(); draw(t); }; } },
 
 { id: "light", name: "Light source", from: "Your Glass look, taken further", idea: "NOVA is the lamp. Everything on the page is lit by it, and the ring counts down to what's next.",
   css: `:host{--lamp:#7fe8c8;--deep:#071210;color:#f1faf7;background:var(--deep);font-family:ui-rounded,system-ui,sans-serif;transition:--lamp .7s}:host([data-nova]){--lamp:#ffc48a}
@@ -95,7 +95,7 @@ const TRIED = [
       for (let k = 0; k < 9; k++) { const sx = cx - 40 + k * 10, L = 58 + (k * 37 % 45); x.strokeStyle = "rgba(150,240,218,.3)"; x.lineWidth = 1.2; x.beginPath(); x.moveTo(sx, cy + 18); x.quadraticCurveTo(sx + Math.sin(t + k) * 15, cy + L * .7, sx + Math.sin(t * .9 + k * .8) * 20, cy + L); x.stroke(); }
       const g = x.createRadialGradient(cx, cy - 30, 4, cx, cy, R); g.addColorStop(0, "rgba(236,255,248,.95)"); g.addColorStop(.45, "rgba(118,228,204,.6)"); g.addColorStop(1, "rgba(255,150,128,.5)"); x.fillStyle = g; x.beginPath(); x.moveTo(cx - R, cy + 20); x.bezierCurveTo(cx - R * 1.02, cy - R * 1.12, cx + R * 1.02, cy - R * 1.12, cx + R, cy + 20); for (let k = 0; k < 6; k++) { const p = R - (k + 1) * R / 3; x.quadraticCurveTo(cx + p + R / 6, cy + 34 + beat * 3, cx + p, cy + 20); } x.fill();
       for (let k = -4; k <= 4; k++) { x.strokeStyle = "rgba(235,255,250,.34)"; x.lineWidth = 1; x.beginPath(); x.moveTo(cx, cy - R * .78); x.quadraticCurveTo(cx + k * R * .25, cy - R * .5, cx + k * R * .23, cy + 19); x.stroke(); } };
-    size(); new ResizeObserver(size).observe(box); return draw; } },
+    size(); new ResizeObserver(size).observe(box); return t => { if (box.clientWidth !== w) size(); draw(t); }; } },
 
 { id: "brief", name: "Briefing", from: "The calm future in the film Her", idea: "No cards or widgets. NOVA just tells you about your day, and you tap the words.",
   css: `:host{color:#fff;background:#bd3524;font-family:"Albert Sans",system-ui,sans-serif}header{display:flex;justify-content:space-between;font-weight:600}
