@@ -3,7 +3,7 @@ import json, os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-PAGES = {"/": "front.html", "/first": "first.html"}
+PAGES = {"/": "front.html", "/earlier": "front.html", "/first": "first.html"}
 SAVES = {"/save": "look.json", "/save-front": "front.json"}
 
 

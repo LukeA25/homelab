@@ -5,7 +5,7 @@ const ALL = [["finance", "Finance"], ["homework", "Homework"], ["gym", "Gym"], [
 const needs = (mark = pic) => NEEDS.map(([k, a, b]) => `<button class="need" data-go="${a}">${mark(k)}<span><b>${a}</b><small>${b}</small></span></button>`).join("");
 const apps = (wrap = k => `<i>${pic(k)}</i>`) => ALL.map(([k, n]) => `<button class="app" data-go="${n}">${wrap(k)}${n}</button>`).join("");
 const tabs = nova => `<nav><button data-go="Home" aria-current="page">${I.home}Home</button><button class="nova" data-nova aria-label="Talk to NOVA">${nova}</button><button data-go="Apps">${I.apps}Apps</button></nav>`;
-const FRONTS = [
+const TRIED = [
 { id: "red", name: "Red console", from: "The black and red control panels you sent", idea: "A black control desk where red means it needs you. The ring counts down the minutes, and the faders dim your lights.",
   css: `:host{--red:#ec2f37;--ink:#f6f2f2;color:var(--ink);background:#080708;font-family:Barlow,system-ui,sans-serif;font-weight:500}small,.dim{color:#b9b1b2}h1,header,.n,.app,.hours{font-family:Tomorrow,sans-serif}header{display:flex;justify-content:space-between;font-weight:600;font-size:1.05em}
   .globe{display:block;width:calc(100% + 2.3em);height:20.4em;margin:-.5em -1.15em .1em;background:radial-gradient(circle at 50% 50%,#8f121b,#4a0a10 36%,transparent 68%)}.globe canvas{display:block;width:100%;height:100%}

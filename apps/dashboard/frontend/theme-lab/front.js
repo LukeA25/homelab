@@ -1,8 +1,11 @@
+// The main address shows the current design. /earlier shows the ones tried before it.
+const EARLIER = /earlier/.test(location.href), FRONTS = EARLIER ? TRIED : NEW, START = EARLIER ? "red" : "middle";
 const KEEP = "nova-front-lab-1", q = s => document.querySelector(s), slim = matchMedia("(max-width: 760px)"), still = matchMedia("(prefers-reduced-motion: reduce)");
-let mine = { at: FRONTS[0].id, votes: {} }, tipTimer; try { mine = { ...mine, ...JSON.parse(localStorage.getItem(KEEP)) }; } catch { /* Start fresh. */ }
-if (mine.saw !== FRONTS[0].id) mine.at = mine.saw = FRONTS[0].id; // Open on the newest look once.
+let mine = { at: START, votes: {} }, tipTimer; try { mine = { ...mine, ...JSON.parse(localStorage.getItem(KEEP)) }; } catch { /* Start fresh. */ }
+if (!FRONTS.some(f => f.id === mine.at)) mine.at = START;
 const remember = () => { try { localStorage.setItem(KEEP, JSON.stringify(mine)); } catch { /* Private browsing. */ } }, vote = id => mine.votes[id] ||= { rate: "", note: "" };
 const tip = s => { clearTimeout(tipTimer); q("#tip").textContent = s; tipTimer = setTimeout(() => q("#tip").textContent = "", 1800); };
+q("#bar a").href = EARLIER ? "/" : "/earlier"; q("#bar a").textContent = EARLIER ? "Back to the new design" : "Earlier looks";
 const live = new Map();
 for (const f of FRONTS) {
   const one = document.createElement("article"); one.className = "one"; one.id = "one-" + f.id;
